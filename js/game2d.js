@@ -702,7 +702,17 @@ function updateBossBar() {
   $('#bossPips').innerHTML = [0, 1, 2].map((i) => `<span class="${i < boss.hp ? 'on' : ''}"></span>`).join('');
 }
 
+function solidAt(x, z) {
+  const c = cells[Math.round(z)] && cells[Math.round(z)][Math.round(x)];
+  return !c || c.t === 'wall' || c.t === 'pillar' || c.t === 'crack' || c.t === 'pit';
+}
+
 function updatePlayer(dt) {
+  // safety net: if the climber ever ends up inside stone, put them back on the last safe ledge
+  if (state === 'play' && solidAt(P.pos.x, P.pos.z) && !P.push) {
+    stopPath(); P.speed = 0; P.dir = null;
+    P.pos.x = P.lastSafe.x; P.pos.z = P.lastSafe.y; P.cur = cells[P.lastSafe.y][P.lastSafe.x];
+  }
   P.inv = Math.max(0, P.inv - dt);
   const hadBoots = P.boots > 0;
   P.boots = Math.max(0, (P.boots || 0) - dt);
@@ -747,8 +757,10 @@ function updatePlayer(dt) {
         P.pos.x = cx; P.pos.z = cy;
         arrive(); P.pd = Infinity;
       } else if (dist > 0.0001) {
-        P.pos.x += P.dir.x * step;
-        P.pos.z += P.dir.z * step;
+        let nx = P.pos.x + P.dir.x * step, nz = P.pos.z + P.dir.z * step;
+        // never let the eased heading carry the climber into stone: head straight for the next tile instead
+        if (solidAt(nx, nz)) { P.dir.x = ux; P.dir.z = uz; nx = P.pos.x + ux * step; nz = P.pos.z + uz * step; }
+        P.pos.x = nx; P.pos.z = nz;
       }
       if (Math.abs(P.dir.x) > 0.25) P.face = P.dir.x > 0 ? 1 : -1;
       moving = true;
