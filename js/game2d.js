@@ -456,6 +456,37 @@ function clearBush(c) {
   c.bush = false;
   burst(c.x, 0.35, c.y, 0x58c24a, 10);
   anims.push({ type: 'shrink', c, t: 0 });
+  // a boulder resting on the shrub was held up by it: it drops as soon as the leaves are gone
+  const above = cells[c.y - 1] && cells[c.y - 1][c.x];
+  if (above && above.block && !(P.push && P.push.block === above.block)) {
+    anims.push({ type: 'fall', b: above.block, cx: above.x, cy: above.y, t: 0, wait: 0.4, v: 0, ty: above.y });
+    toast('The shrub was holding a boulder up!', 1600);
+  }
+}
+
+// can a falling boulder drop into this cell?
+function fallInto(x, y) {
+  if (x < 0 || y < 0 || x >= W || y >= H) return false;
+  const c = cells[y][x];
+  if (c.block || c.bush || c.cp || c.item) return false;
+  if (isWall(x - 1, y) && isWall(x + 1, y)) return false;   // never wedge a boulder into a one-wide climb gap
+  return c.t === 'floor' || c.t === 'pit' || (c.t === 'spike' && !!c.spike);
+}
+
+function landBoulder(a, to) {
+  const b = a.b;
+  if (to.t === 'pit') {
+    to.block = null; to.t = 'floor'; to.filled = true;
+    blocks = blocks.filter((q) => q !== b);
+    anims.push({ type: 'sink', x: to.x, y: to.y, t: 0 }); sfx('thud');
+  } else if (to.t === 'spike' && to.spike) {
+    to.block = null; spikes = spikes.filter((q) => q !== to); to.spike = null; to.t = 'floor';
+    blocks = blocks.filter((q) => q !== b);
+    anims.push({ type: 'sink', x: to.x, y: to.y, t: 0 });
+    burst(to.x, 0.3, to.y, 0xc9cfd6, 14); sfx('thud'); toast('The stone jams the spikes!', 1600);
+  } else {
+    burst(to.x, 0.2, to.y, 0xb8ad94, 10); sfx('thud'); cam.shake = Math.max(cam.shake, 0.15);
+  }
 }
 
 function crumble(c) {
@@ -801,6 +832,33 @@ function updateAnims(dt) {
         burst(a.c.x, 0.3, a.c.y, 0xb8ad94, 18); sfx('thud'); cam.shake = Math.max(cam.shake, 0.3);
         if (state === 'play' && P.inv <= 0 && Math.abs(P.pos.x - a.c.x) < 0.55 && Math.abs(P.pos.z - a.c.y) < 0.55) hurt('rock');
       } else if (a.t > fall + 1.0) { a.c.trapBusy = false; anims.splice(i, 1); }
+    } else if (a.type === 'fall') {
+      const b = a.b;
+      if (a.wait > 0) { a.wait -= dt; b.x = a.cx + (Math.random() - 0.5) * 0.06; continue; }
+      b.x = a.cx;
+      if (b.y >= a.ty) {
+        // arrived in cell (cx, ty): hit anyone here, then try the next cell down
+        if (state === 'play' && P.inv <= 0 && Math.abs(P.pos.x - a.cx) < 0.6 && Math.abs(P.pos.z - b.y) < 0.6) hurt('rock');
+        for (let k = sentinels.length - 1; k >= 0; k--) {
+          const sn = sentinels[k];
+          if (Math.hypot(sn.x - a.cx, sn.z - b.y) < 0.75) { sentinels.splice(k, 1); burst(a.cx, 0.3, b.y, 0x58c24a, 16); sfx('thud'); toast('Snake squashed!', 1400); }
+        }
+        const cur = cells[a.ty][a.cx];
+        if (fallInto(a.cx, a.ty + 1) && cur.block === b) {
+          cur.block = null;
+          const nxt = cells[a.ty + 1][a.cx]; nxt.block = b;
+          a.cy = a.ty; a.ty = a.ty + 1;
+          if (nxt.t !== 'floor') { /* pit/spike: land when we get there */ }
+        } else {
+          landBoulder(a, cur);
+          anims.splice(i, 1); continue;
+        }
+      }
+      a.v = Math.min(16, a.v + 38 * dt);
+      b.y = Math.min(a.ty, b.y + a.v * dt);
+      if (b.y >= a.ty && (cells[a.ty][a.cx].t === 'pit' || cells[a.ty][a.cx].t === 'spike')) {
+        landBoulder(a, cells[a.ty][a.cx]); anims.splice(i, 1);
+      }
     } else if (a.type === 'chest') {
       if (a.t > 2.2) anims.splice(i, 1);
     } else if (a.type === 'shrink') {
