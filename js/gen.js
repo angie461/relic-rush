@@ -374,19 +374,6 @@ export function genClimb(o) {
       placed.push([wx, yy]);
     }
   }
-  /* round carved rocks: never next to each other, never in front of a gap */
-  const rockAt = new Set();
-  for (let t = 0; t < tiers; t++) {
-    const cs = shuffle(tierCells(t, (x, yy) => !gapFacing.has(key(x, yy)) && Math.hypot(x - startX, yy - startY) > 2 && Math.hypot(x - exitX, yy - 1) > 1.5));
-    let n = 0;
-    for (const [x, yy] of cs) {
-      if (n >= rocks) break;
-      let near = false;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (rockAt.has(key(x + dx, yy + dy))) near = true;
-      if (near) continue;
-      rockAt.add(key(x, yy)); setCell(x, yy, 'B'); n++;
-    }
-  }
   /* gem gardens: patches of dense shrubs with diamonds inside */
   for (const t of shuffle([...Array(tiers).keys()].filter((k) => k < tiers - 1)).slice(0, gardens)) {
     const [a, b] = tierRows[t];
@@ -423,6 +410,28 @@ export function genClimb(o) {
     if (rnd() < gems) setCell(x, yy, rnd() < 0.25 ? 'h' : 'D');
   }
   for (let t = 0; t < tiers; t++) for (const [x, yy] of tierCells(t)) if (rnd() < shrubs) g[yy][x] = 'g';
+
+  /* round carved rocks only ever REST on something: a ledge, a shrub, a diamond or another rock.
+     Take that away and the game drops them (shrub-held and gem-held rocks are little traps). */
+  {
+    const rockAt = new Set();
+    const holds = (x, yy) => { const c = g[yy + 1] && g[yy + 1][x]; return c === '#' || c === 'g' || c === 'q' || c === 'D' || c === 'B'; };
+    for (let t = 0; t < tiers; t++) {
+      const [ta, tb] = tierRows[t];
+      const cs = shuffle(tierCells(t, (x, yy) => !gapFacing.has(key(x, yy)) && Math.hypot(x - startX, yy - startY) > 2 && Math.hypot(x - exitX, yy - 1) > 1.5)
+        .filter(([x, yy]) => holds(x, yy)));
+      cs.sort((p1, p2) => (g[p2[1] + 1][p2[0]] !== '#') - (g[p1[1] + 1][p1[0]] !== '#'));   // rocks on shrubs/gems first
+      let n = 0;
+      for (const [x, yy] of cs) {
+        if (n >= rocks) break;
+        if (!holds(x, yy) || g[yy][x] !== '.') continue;
+        let near = false;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && !(dx === 0 && dy === 1) && rockAt.has(key(x + dx, yy + dy))) near = true;
+        if (near) continue;
+        rockAt.add(key(x, yy)); setCell(x, yy, 'B'); n++;
+      }
+    }
+  }
 
   return g.map((r) => r.join(''));
 }

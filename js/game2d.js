@@ -148,6 +148,7 @@ function loadLevel(i) {
   P.cur = cells[start.y][start.x];
   marker = null;
   cam.snap = true; cam.shake = 0;
+  settleBoulders();
   refreshExit();
   updateHUD();
   $('#bossBar').classList.add('hidden');
@@ -189,6 +190,7 @@ function stepCost(x, y, dx, dy) {
   if (c.t === 'crumble') { if (diag) return null; cost += 1; }
   if (c.block) {
     if (diag || !canPushInto(nx + dx, ny + dy)) return null;
+    if (climbLevel && dy < 0) return null;
     cost += 2;
   }
   if (c.t === 'spike') { if (diag) return null; cost += 3; }
@@ -359,6 +361,7 @@ function beginStep() {
 
   if (c.block) {
     const dx = cx - fx, dy = cy - fy;
+    if (climbLevel && dy < 0) { toast('Too heavy to push uphill.'); sfx('locked'); stopPath(); return false; }
     if ((dx && dy) || (Math.abs(dx) + Math.abs(dy)) !== 1 || !canPushInto(cx + dx, cy + dy)) {
       toast("It won't budge."); sfx('locked'); stopPath(); return false;
     }
@@ -406,6 +409,7 @@ function arrive() {
       toast('The stone jams the spikes!', 1600);
     } else {
       to.block = block;
+      checkSupport(to.x, to.y, 0.15);
       for (let k = sentinels.length - 1; k >= 0; k--) {
         const sn = sentinels[k];
         if (Math.hypot(sn.x - to.x, sn.z - to.y) < 0.75) {
@@ -415,6 +419,7 @@ function arrive() {
       }
     }
     P.push = null;
+    checkSupport(from.x, from.y - 1, 0.3);
   }
 
   if (c.bush) clearBush(c);
@@ -456,25 +461,56 @@ function clearBush(c) {
   c.bush = false;
   burst(c.x, 0.35, c.y, 0x58c24a, 10);
   anims.push({ type: 'shrink', c, t: 0 });
-  // a boulder resting on the shrub was held up by it: it drops as soon as the leaves are gone
-  const above = cells[c.y - 1] && cells[c.y - 1][c.x];
-  if (above && above.block && !(P.push && P.push.block === above.block)) {
-    anims.push({ type: 'fall', b: above.block, cx: above.x, cy: above.y, t: 0, wait: 0.4, v: 0, ty: above.y });
-    toast('The shrub was holding a boulder up!', 1600);
-  }
+  checkSupport(c.x, c.y - 1, 0.4, true);
+}
+
+// A boulder in a climb level must rest on something: stone, a shrub, a diamond, a door or another boulder.
+function supported(x, y) {
+  if (y + 1 >= H) return true;
+  const c = cells[y + 1][x];
+  if (['wall', 'pillar', 'crack', 'exit'].includes(c.t)) return true;
+  if (c.t === 'door' && !c.open) return true;
+  if (c.block || c.bush) return true;
+  if (c.item && !c.hidden) return true;
+  if (isWall(x - 1, y) && isWall(x + 1, y)) return true;   // wedged in a one-wide gap
+  return false;
+}
+// start a fall if the boulder at (x, y) has lost what it was resting on
+function checkSupport(x, y, wait = 0.35, warn = false) {
+  if (!climbLevel || y < 0 || x < 0 || x >= W) return;
+  const c = cells[y][x], b = c.block;
+  if (!b || b.falling || (P.push && P.push.block === b) || supported(x, y)) return;
+  b.falling = true;
+  anims.push({ type: 'fall', b, cx: x, cy: y, t: 0, wait, v: 0, ty: y });
+  if (warn) toast('The shrub was holding a boulder up!', 1600);
 }
 
 // can a falling boulder drop into this cell?
 function fallInto(x, y) {
   if (x < 0 || y < 0 || x >= W || y >= H) return false;
   const c = cells[y][x];
-  if (c.block || c.bush || c.cp || c.item) return false;
-  if (isWall(x - 1, y) && isWall(x + 1, y)) return false;   // never wedge a boulder into a one-wide climb gap
+  if (c.block || c.bush || c.cp || (c.item && !c.hidden)) return false;
+  if (isWall(x - 1, y) && isWall(x + 1, y)) return false;
   return c.t === 'floor' || c.t === 'pit' || (c.t === 'spike' && !!c.spike);
 }
 
+// settle any boulder that starts a level hanging in the air
+function settleBoulders() {
+  if (!climbLevel) return;
+  for (let y = H - 2; y >= 0; y--) for (let x = 0; x < W; x++) {
+    const b = cells[y][x].block;
+    if (!b) continue;
+    let cy = y;
+    while (!supported(x, cy) && fallInto(x, cy + 1)) {
+      cells[cy][x].block = null; cy++; cells[cy][x].block = b; b.x = x; b.y = cy;
+      const t = cells[cy][x];
+      if (t.t === 'pit' || t.t === 'spike') { landBoulder({ b }, t); break; }
+    }
+  }
+}
+
 function landBoulder(a, to) {
-  const b = a.b;
+  const b = a.b; b.falling = false;
   if (to.t === 'pit') {
     to.block = null; to.t = 'floor'; to.filled = true;
     blocks = blocks.filter((q) => q !== b);
@@ -506,7 +542,9 @@ function collect(c) {
   else if (c.item === 'snow') { P.snow++; sfx('key'); toast('❄ Snowflake! Tap ❄ to freeze the snakes.', 2600); }
   else if (c.item === 'hammer') { P.hammer = true; save.hammer = true; writeSave(); sfx('secret'); burst(c.x, 0.6, c.y, 0xffd25a, 30); toast('🔨 A hidden hammer! Tap a cracked wall to smash it.', 3600); }
   else if (c.item === 'key') { P.keys++; sfx('key'); toast('Key found!'); }
+  const wasGem = c.item === 'gem';
   c.item = null;
+  if (wasGem) checkSupport(c.x, c.y - 1, 0.35);
   if (c.isRelic) gems = gems.filter((g) => g !== c);
   updateHUD();
 }
@@ -836,6 +874,7 @@ function updateAnims(dt) {
       const b = a.b;
       if (a.wait > 0) { a.wait -= dt; b.x = a.cx + (Math.random() - 0.5) * 0.06; continue; }
       b.x = a.cx;
+      if (state === 'play' && P.inv <= 0 && Math.abs(P.pos.x - a.cx) < 0.55 && Math.abs(P.pos.z - b.y) < 0.65) hurt('rock');
       if (b.y >= a.ty) {
         // arrived in cell (cx, ty): hit anyone here, then try the next cell down
         if (state === 'play' && P.inv <= 0 && Math.abs(P.pos.x - a.cx) < 0.6 && Math.abs(P.pos.z - b.y) < 0.6) hurt('rock');
@@ -845,7 +884,7 @@ function updateAnims(dt) {
         }
         const cur = cells[a.ty][a.cx];
         if (fallInto(a.cx, a.ty + 1) && cur.block === b) {
-          cur.block = null;
+          cur.block = null; checkSupport(a.cx, a.ty - 1, 0.12);
           const nxt = cells[a.ty + 1][a.cx]; nxt.block = b;
           a.cy = a.ty; a.ty = a.ty + 1;
           if (nxt.t !== 'floor') { /* pit/spike: land when we get there */ }
@@ -1180,7 +1219,8 @@ function drawExplorer(ox, oy, t) {
 /*  Input                                                              */
 /* ------------------------------------------------------------------ */
 function tapScreen(px, py) {
-  const wx = (px / window.innerWidth) * VW + cam.ox, wy = (py / window.innerHeight) * VH + cam.oy;
+  const r = canvas.getBoundingClientRect();
+  const wx = ((px - r.left) / r.width) * VW + cam.ox, wy = ((py - r.top) / r.height) * VH + cam.oy;
   let tx = Math.floor(wx / TS), ty = Math.floor(wy / TS);
   if (tx < 0 || ty < 0 || tx >= W || ty >= H) return;
   const c = cells[ty][tx];
@@ -1418,7 +1458,8 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 /*  Resize + main loop                                                 */
 /* ------------------------------------------------------------------ */
 function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const rc = canvas.getBoundingClientRect();
+  const w = rc.width || window.innerWidth, h = rc.height || window.innerHeight;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   VH = VW * h / w;
   canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
