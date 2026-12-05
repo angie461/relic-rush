@@ -5,6 +5,7 @@ import { buildDecor } from './decor.js';
 import { createExplorer } from './player.js';
 import { createGolem } from './boss.js';
 import { createSnake } from './snake.js';
+import { fernTexture } from './textures.js';
 import { sfx, initAudio, setMuted, isMuted } from './audio.js';
 
 /* ------------------------------------------------------------------ */
@@ -86,6 +87,8 @@ const boulderTex = (() => {
 const blockMat = new THREE.MeshLambertMaterial({ map: boulderTex });
 const boulderGeo = new THREE.SphereGeometry(0.46, 20, 14);
 const bushGeo = new THREE.IcosahedronGeometry(0.3, 0);
+const frondGeo = new THREE.PlaneGeometry(0.85, 0.7);
+const frondMat = new THREE.MeshLambertMaterial({ map: fernTexture(), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide });
 const bushMats = [0x2f7a2c, 0x3d9435, 0x276a2a].map((c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true }));
 const chestWood = new THREE.MeshLambertMaterial({ color: 0x7a4a22 });
 const chestBand = new THREE.MeshPhongMaterial({ color: 0xc9a03a, shininess: 60 });
@@ -171,6 +174,7 @@ let boss = null;
 let gameTime = 0;
 let totalGems = 0, relicTotal = 0, exitNeed = 0;
 let crackDest = null;
+let fires = [];
 
 const P = {
   pos: new THREE.Vector3(), yaw: Math.PI, speed: 0,
@@ -280,7 +284,7 @@ function loadLevel(i) {
   scene.add(world);
   cells = []; gems = []; keysList = []; spikes = []; torches = []; checkpoints = []; orbs = [];
   wallGrid = new Map(); activeRecs = new Set(); crackMeshes = []; blockMeshes = [];
-  anims = []; fxList = []; sentinels = []; boss = null; exitCell = null; exitObj = null; crackDest = null;
+  fires = []; anims = []; fxList = []; sentinels = []; boss = null; exitCell = null; exitObj = null; crackDest = null;
   relicTotal = 0;
   let start = { x: 1, y: 1 };
   const specials = [];
@@ -307,6 +311,8 @@ function loadLevel(i) {
         case 'J': c.item = 'boots'; break;
         case 'N': c.item = 'snow'; break;
         case 'H': c.item = 'hammer'; c.bush = true; break;
+        case 'F': c.t = 'wall'; c.fire = true; break;
+        case 'q': c.item = 'gem'; c.bush = true; break;
         case 'D': c.item = 'gem'; break;
         case 'h': c.item = 'gem'; c.hidden = true; break;
         case 'K': c.item = 'key'; break;
@@ -382,6 +388,8 @@ function loadLevel(i) {
       }
     }
   }
+
+  setupFires();
 
   // World decorations
   const decor = buildDecor({ world, cells, W, H, theme: L.theme, wallH: WALL_H, makeTorch, rngSeed: i + 1, stage: L.stageNo });
@@ -478,13 +486,25 @@ function loadLevel(i) {
 
     if (c.bush) {
       const bg = new THREE.Group();
-      for (let k = 0; k < 4; k++) {
+      // a leafy shrub: a lumpy core ringed with feathery fronds that fan outward
+      for (let k = 0; k < 2; k++) {
         const m = new THREE.Mesh(bushGeo, bushMats[k % 3]);
-        const s0 = 0.8 + Math.random() * 0.7;
-        m.scale.set(s0, s0 * 0.85, s0);
-        m.position.set((Math.random() - 0.5) * 0.55, 0.22 + Math.random() * 0.12, (Math.random() - 0.5) * 0.55);
+        const s0 = 0.75 + Math.random() * 0.5;
+        m.scale.set(s0, s0 * 0.8, s0);
+        m.position.set((Math.random() - 0.5) * 0.35, 0.2 + Math.random() * 0.08, (Math.random() - 0.5) * 0.35);
         m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
         bg.add(m);
+      }
+      const a0 = Math.random() * 6.28;
+      for (let k = 0; k < 4; k++) {
+        const fr = new THREE.Mesh(frondGeo, frondMat);
+        const s = 0.8 + Math.random() * 0.4;
+        fr.scale.set(s, s, 1);
+        fr.rotation.order = 'YXZ';
+        fr.rotation.y = a0 + (k * Math.PI) / 2 + (Math.random() - 0.5) * 0.5;
+        fr.rotation.x = -0.45 - Math.random() * 0.25;
+        fr.position.set(0, 0.28 + Math.random() * 0.06, 0);
+        bg.add(fr);
       }
       bg.position.set(c.x, 0, c.y);
       world.add(bg);
@@ -711,6 +731,7 @@ function stepCost(x, y, dx, dy) {
   }
   if (c.t === 'spike') { if (diag) return null; cost += 3; }
   if (c.trap) cost += 2;
+  if (c.fires) cost += 3;
   if (diag && (!isClear(x + dx, y) || !isClear(x, y + dy))) return null;
   return cost;
 }
@@ -804,6 +825,79 @@ function updateSpikes() {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/*  Fire jets: a statue in the wall breathes flame along its passage    */
+/* ------------------------------------------------------------------ */
+const FIRE_PERIOD = 3.2;
+const firePhase = (f) => (((gameTime + f.off) % FIRE_PERIOD) + FIRE_PERIOD) % FIRE_PERIOD;
+const fireOn = (f) => { const p = firePhase(f); return p >= 2.0 && p < 2.9; };
+const fireBlocked = (f) => { const p = firePhase(f); return p >= 0.8 && p < 3.0; };   // too late to cross safely
+
+function setupFires() {
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.88, depthWrite: false, blending: THREE.AdditiveBlending });
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+  const stone = new THREE.MeshLambertMaterial({ color: 0x4a4540, emissive: 0x000000 });
+  let n = 0;
+  for (const row of cells) for (const c of row) {
+    if (!c.fire) continue;
+    let dx = 0, dz = 0;
+    for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nc = cells[c.y + az] && cells[c.y + az][c.x + ax];
+      if (nc && nc.t !== 'wall' && nc.t !== 'pillar') { dx = ax; dz = az; break; }
+    }
+    if (!dx && !dz) continue;
+    const len = 3;
+    const f = { x: c.x, z: c.y, dx, dz, len, off: n++ * 1.1, stone, grp: new THREE.Group(), flames: [], tiles: [] };
+    // carved snarling face set into the wall, facing the passage
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.5, 0.62), stone.clone());
+    head.position.set(c.x + dx * 0.42, 0.34, c.y + dz * 0.42);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.2 + Math.abs(dz) * 0.2, 0.16, 0.2 + Math.abs(dx) * 0.2), new THREE.MeshBasicMaterial({ color: 0x2a0a00 }));
+    mouth.position.set(c.x + dx * 0.74, 0.32, c.y + dz * 0.74);
+    f.head = head; f.mouth = mouth;
+    f.grp.add(head, mouth);
+    for (let i = 1; i <= len; i++) {
+      const fl = new THREE.Group();
+      const outer = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.15, 7), flameMat);
+      const core = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.8, 7), coreMat);
+      outer.position.y = 0.58; core.position.y = 0.4;
+      fl.add(outer, core);
+      fl.position.set(c.x + dx * (i + 0.05), 0, c.y + dz * (i + 0.05));
+      fl.visible = false;
+      f.grp.add(fl); f.flames.push(fl);
+      const tc = cells[c.y + dz * i] && cells[c.y + dz * i][c.x + dx * i];
+      if (tc && tc.t !== 'wall') { (tc.fires = tc.fires || []).push(f); f.tiles.push(tc); }
+    }
+    world.add(f.grp);
+    fires.push(f);
+  }
+}
+
+function updateFires(dt) {
+  for (const f of fires) {
+    const p = firePhase(f);
+    const warn = p >= 1.5 && p < 2.0 ? (p - 1.5) / 0.5 : (p >= 2.0 && p < 2.9 ? 1 : 0);
+    f.mouth.material.color.setRGB(0.16 + warn * 0.84, 0.04 + warn * 0.3, 0.0);
+    f.head.material.emissive.setRGB(warn * 0.5, warn * 0.12, 0);
+    f.head.position.x = f.x + f.dx * 0.42 + (warn > 0 && warn < 1 ? (Math.random() - 0.5) * 0.02 : 0);
+    // flames grow outward at the start, shrink away at the end
+    const on = p >= 2.0 && p < 3.0;
+    const ext = !on ? 0 : p < 2.25 ? (p - 2.0) / 0.25 : p > 2.8 ? Math.max(0, (3.0 - p) / 0.2) : 1;
+    f.flames.forEach((fl, i) => {
+      const show = on && ext > i / f.len;
+      fl.visible = show;
+      if (show) {
+        const fk = 0.85 + Math.random() * 0.4;
+        fl.scale.set(1, fk * Math.min(1, ext * f.len - i + 0.3), 1);
+      }
+    });
+    if (state === 'play' && P.inv <= 0 && fireOn(f)) {
+      const along = (P.pos.x - f.x) * f.dx + (P.pos.z - f.z) * f.dz;
+      const lat = f.dx ? Math.abs(P.pos.z - f.z) : Math.abs(P.pos.x - f.x);
+      if (lat < 0.42 && along > 0.5 && along < ext * f.len + 0.55) { hurt('fire'); break; }
+    }
+  }
+}
+
 // Is it safe to start crossing a run of `n` spike tiles right now?
 function spikeRunSafe(c, n) {
   const p = spPhase(c);
@@ -861,6 +955,10 @@ function beginStep() {
       if (cells[sy][sx].t === 'spike') n++; else if (n) break;
     }
     if (!spikeRunSafe(c, Math.max(1, n))) return false;
+  }
+
+  if (c.fires && !(P.cur && P.cur.fires && P.cur.fires.some((f) => c.fires.includes(f)))) {
+    if (c.fires.some(fireBlocked)) return false;   // wait for the flames to die before stepping into the line
   }
 
   P.stepping = true;
@@ -1266,7 +1364,7 @@ function hurt(kind) {
   P.pos.set(tgt.x, 0, tgt.y);
   P.cur = cells[tgt.y][tgt.x];
   if (kind === 'boss' && boss && !boss.dead) resetBoss(1.5);
-  toast(kind === 'rock' ? 'A stone fell on you! Keep moving.' : kind === 'spike' ? 'Ouch! Watch the spikes.' : kind === 'sentinel' ? 'A snake bit you!' : 'The guardian hit you!');
+  toast(kind === 'rock' ? 'A stone fell on you! Keep moving.' : kind === 'spike' ? 'Ouch! Watch the spikes.' : kind === 'sentinel' ? 'A snake bit you!' : kind === 'fire' ? 'Burned! Time your run past the flames.' : 'The guardian hit you!');
 }
 
 function resetBoss(stun) {
@@ -1718,6 +1816,8 @@ const TIPS = [
   ['^', '⚠️', 'Spikes rise and sink on a rhythm. Cross when they are down.'],
   ['~', '🪨', 'Cracked floor tiles fall once you step off. Go one way only!'],
   ['%', '🧱', 'Cracked walls hide secrets, but they are solid stone until you find the hammer.'],
+  ['F', '🔥', 'Carved faces breathe fire along the passage. Watch the glow, wait, then dash past!'],
+  ['q', '🌿', 'Diamonds hide inside leafy shrubs. Walk through the leaves to find them.'],
   ['H', '🔨', 'A hammer is hidden somewhere in a far dead end, under the leaves. Explore to find it.'],
   ['R', '🧰', 'A treasure chest of amber gems waits in a secret room.'],
   ['J', '👟', 'Speed boots make you run faster for a while.'],
@@ -1828,6 +1928,7 @@ function frame() {
   const t = gameTime;
   if (running) {
     updateSpikes();
+    updateFires(dt);
     updatePlayer(dt);
     updateSentinels(dt);
     updateBoss(dt, t);

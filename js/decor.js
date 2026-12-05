@@ -48,8 +48,18 @@ export function buildDecor({ world, cells, W, H, theme, wallH, makeTorch, rngSee
 
   if (theme === 'jungle') {
     const vm = mat(T('vine', vineTexture));
+    // ivy that climbs the walls from the floor up
     for (const f of wallFaces) {
-      if (rnd() > 0.3) continue;
+      if (rnd() > 0.5) continue;
+      const m = new THREE.Mesh(planeGeo, vm);
+      const h = 0.3 + rnd() * 0.45;
+      m.scale.set(0.5 + rnd() * 0.45, h, 1);
+      m.position.set(f.x + f.dx * 0.507 + (rnd() - 0.5) * 0.3 * Math.abs(f.dz), h / 2 - 0.01, f.y + f.dz * 0.507 + (rnd() - 0.5) * 0.3 * Math.abs(f.dx));
+      m.rotation.y = Math.atan2(f.dx, f.dz);
+      addWallDeco(f.x, f.y, m);
+    }
+    for (const f of wallFaces) {
+      if (rnd() > 0.55) continue;
       const m = new THREE.Mesh(planeGeo, vm);
       const h = 0.5 + rnd() * 0.6;
       m.scale.set(0.95, h, 1);

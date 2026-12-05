@@ -5,6 +5,7 @@
 //   ^  spike trap      O  pit             B  boulder          g  undergrowth (clears when walked through)
 //   C  checkpoint      P  pillar          %  cracked wall (tap it: secret!)
 //   R  treasure chest  S  patrolling guard   M  boss          Z  power orb (hurts the boss)
+//   F  fire statue (a wall tile that breathes flame)   q  diamond tucked inside a shrub
 //   H  hidden hammer (buried under leaves; cracked walls are solid until you have it)
 //
 // Stages are generated (js/gen.js) from a seed, so they are big winding mazes;
@@ -67,6 +68,8 @@ function stage(w, s) {
     cps: 2 + (s >= 3 ? 1 : 0),
     grass: 0.26 + w * 0.02,
     traps: 2 + w + s,
+    fires: s >= 2 ? Math.min(5, s + w) : 1,
+    gardens: 2 + (s >= 3 ? 1 : 0),
   });
 }
 function bossStage(w, arena) {

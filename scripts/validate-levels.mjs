@@ -22,14 +22,14 @@ function solve(map) {
       const ch = map[y][x];
       const k = y * W + x;
       let t = 'floor';
-      if (ch === '#' || ch === 'P') t = 'wall';
+      if (ch === '#' || ch === 'P' || ch === 'F') t = 'wall';
       else if (ch === 'O') { t = 'pit'; idx.fill[k] = nf++; }
       else if (ch === 'L') { t = 'door'; idx.door[k] = nd++; }
       else if (ch === '%') { t = 'crack'; idx.crack[k] = nb++; }
       else if (ch === 'X') t = 'exit';
       else if (ch === '~' || ch === 'd') { t = 'crumble'; idx.crumble[k] = nc++; idx.fill[k] = nf++; }
       if (ch === 'd') { idx.dgem[k] = ndg++; collect[k] = 'gem'; totalGems++; }
-      if (ch === 'D' || ch === 'h') { collect[k] = 'gem'; totalGems++; }
+      if (ch === 'D' || ch === 'h' || ch === 'q') { collect[k] = 'gem'; totalGems++; }
       if (ch === 'R') { collect[k] = 'relic'; totalRelics++; }
       if (ch === 'H') { collect[k] = 'hammer'; hammerAt[k] = true; }
       if (ch === 'K') { keyAt[k] = nk++; }

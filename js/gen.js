@@ -20,7 +20,7 @@ function rngMaker(seed) {
 
 export function genMaze(o) {
   const { seed, nw = 5, nh, extraRooms = 3, keys = 0, pits = 1, spikes = 0, sentinels = 0, cracks = 1,
-    cps = 2, grass = 0.3, exitOpen = false, traps = 0 } = o;
+    cps = 2, grass = 0.3, exitOpen = false, traps = 0, fires = 0, gardens = 0 } = o;
   const rnd = rngMaker(seed);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
@@ -197,6 +197,14 @@ export function genMaze(o) {
   }
   for (const [x, y] of open()) if (rnd() < 0.07) setCell(x, y, rnd() < 0.2 ? 'h' : 'D');
 
+  /* gem gardens: whole rooms of dense shrubs with diamonds tucked inside them */
+  for (const r of shuffle(rooms.slice(2)).slice(0, gardens)) {
+    for (const [x, y] of roomCells(r)) {
+      const t = rnd();
+      if (t < 0.4) setCell(x, y, 'q'); else if (t < 0.88) g[y][x] = 'g';
+    }
+  }
+
   /* checkpoints along the route */
   for (let k = 1; k <= cps; k++) {
     let idx = Math.floor((path.length * k) / (cps + 1));
@@ -227,6 +235,31 @@ export function genMaze(o) {
     const cs = shuffle(open()).filter(([x, y]) => Math.hypot(x - startX, y - startY) > 2);
     if (cs.length) setCell(cs[0][0], cs[0][1], 'J');
     if (sentinels > 0 && cs.length > 1) setCell(cs[1][0], cs[1][1], 'N');
+  }
+
+  /* fire jets: a carved statue set into the wall breathes flame along 3 tiles on a rhythm */
+  {
+    const cand = [];
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      if (g[y][x] !== '#') continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        let ok = true;
+        for (let k = 1; k <= 3 && ok; k++) {
+          const px = x + dx * k, py = y + dy * k;
+          if (px < 1 || py < 1 || px >= W - 1 || py >= H - 1 || g[py][px] !== '.') ok = false;
+        }
+        if (ok && Math.hypot(x - startX, y - startY) > 5 && Math.hypot(x - exitX, y - exitY) > 3) cand.push([x, y, dx, dy]);
+      }
+    }
+    const placed = [];
+    for (const [x, y, dx, dy] of shuffle(cand)) {
+      if (placed.length >= fires) break;
+      if (g[y][x] !== '#') continue;
+      if (placed.some(([px, py]) => Math.hypot(px - x, py - y) < 5)) continue;
+      g[y][x] = 'F';
+      for (let k = 1; k <= 3; k++) used.add(key(x + dx * k, y + dy * k));   // keep other pickups off the flame line
+      placed.push([x, y]);
+    }
   }
 
   /* undergrowth */
