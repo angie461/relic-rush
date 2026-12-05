@@ -758,6 +758,7 @@ function setDestination(tx, ty) {
   const dot = (x1 - x0) * (P.pos.x - x0) + (y1 - y0) * (P.pos.z - y0);
   if (dot > 0.05) idx = 1;
   P.path = path; P.idx = idx; P.stepping = false;
+  P.pd = Infinity; if (P.speed < 0.8) P.dir = null;   // standing start: aim straight; moving: keep heading and curve
   const last = path[path.length - 1];
   marker.position.set(last[0], 0.04, last[1]);
   marker.visible = true;
@@ -1174,23 +1175,39 @@ function updatePlayer(dt) {
       const step = P.speed * dt;
 
       const nxt = P.path[P.idx + 1];
-      const early = !P.push && nxt && dist < 0.3 && isPlain(cells[cy][cx]) && isPlain(cells[nxt[1]][nxt[0]])
-        && !cells[cy][cx].item;
-      if (early) {
-        arrive();
-      } else if (step >= dist) {
-        P.pos.x = cx; P.pos.z = cy;
-        arrive();
-      } else if (dist > 0.0001) {
-        P.pos.x += (dx / dist) * step;
-        P.pos.z += (dz / dist) * step;
+      // Plain floor -> plain floor: round the corner instead of stopping to aim at every tile centre.
+      const smooth = !P.push && !!nxt && isPlain(cells[cy][cx]) && isPlain(cells[nxt[1]][nxt[0]]);
+      let ux = dist > 0.0001 ? dx / dist : 0, uz = dist > 0.0001 ? dz / dist : 0;
+      if (smooth) {
+        const nx = nxt[0] - cx, nz = nxt[1] - cy, nl = Math.hypot(nx, nz) || 1;
+        const b = Math.max(0, 1 - dist / 0.7) * 0.55;   // lean toward the next leg as the corner nears
+        ux = ux * (1 - b) + (nx / nl) * b; uz = uz * (1 - b) + (nz / nl) * b;
+        const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
       }
-      if (dist > 0.02) {
-        const ty = Math.atan2(dx, dz);
+      // Heading eases toward the wanted direction (no hard snaps); exact aim for pushes/specials.
+      if (!P.dir) P.dir = { x: ux, z: uz };
+      const tk = smooth ? 1 - Math.exp(-dt * 13) : 1;
+      P.dir.x += (ux - P.dir.x) * tk; P.dir.z += (uz - P.dir.z) * tk;
+      const dl = Math.hypot(P.dir.x, P.dir.z) || 1; P.dir.x /= dl; P.dir.z /= dl;
+
+      const growing = dist > (P.pd ?? Infinity) + 1e-4 && dist < 0.5;   // sailed past the centre while curving
+      P.pd = dist;
+      const early = smooth && !cells[cy][cx].cp && (dist < 0.32 || growing);
+      if (early) {
+        arrive(); P.pd = Infinity;
+      } else if (step >= dist && !(smooth && dist > 0.32)) {
+        P.pos.x = cx; P.pos.z = cy;
+        arrive(); P.pd = Infinity;
+      } else if (dist > 0.0001) {
+        P.pos.x += P.dir.x * step;
+        P.pos.z += P.dir.z * step;
+      }
+      if (P.dir.x || P.dir.z) {
+        const ty = Math.atan2(P.dir.x, P.dir.z);
         let d = ty - P.yaw;
         while (d > Math.PI) d -= Math.PI * 2;
         while (d < -Math.PI) d += Math.PI * 2;
-        P.yaw += d * Math.min(1, dt * 14);
+        P.yaw += d * (1 - Math.exp(-dt * 12));
       }
       moving = true;
       if (P.push) P.push.block.position.set(P.pos.x + P.push.dx, 0.46, P.pos.z + P.push.dy);
@@ -1405,9 +1422,15 @@ function updateCamera(dt) {
   cam.curDist += (want - cam.curDist) * (snap ? 1 : 1 - Math.exp(-dt * 4));
   const d = cam.curDist;
   const halfW = 3.7;
-  const fx = W <= 9.5 ? (W - 1) / 2 : Math.max(halfW, Math.min(W - 1 - halfW, P.pos.x));
-  const fz = Math.max(4, Math.min(H - 3.2, P.pos.z - 0.6));
-  const k = snap ? 1 : 1 - Math.exp(-dt * 5);
+  // Look a little ahead of the explorer so the view glides in the direction of travel.
+  const laT = P.stepping && P.dir ? P.speed * 0.28 : 0;
+  cam.la = cam.la || { x: 0, z: 0 };
+  const lk = snap ? 1 : 1 - Math.exp(-dt * 2.5);
+  cam.la.x += ((P.dir ? P.dir.x : 0) * laT - cam.la.x) * lk;
+  cam.la.z += ((P.dir ? P.dir.z : 0) * laT - cam.la.z) * lk;
+  const fx = W <= 9.5 ? (W - 1) / 2 : Math.max(halfW, Math.min(W - 1 - halfW, P.pos.x + cam.la.x));
+  const fz = Math.max(4, Math.min(H - 3.2, P.pos.z - 0.6 + cam.la.z));
+  const k = snap ? 1 : 1 - Math.exp(-dt * 4.2);
   cam.focus.x += (fx - cam.focus.x) * k;
   cam.focus.z += (fz - cam.focus.z) * k;
   clip.snap = false;
