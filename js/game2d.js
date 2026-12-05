@@ -2,7 +2,7 @@
 // adventure) and scaled up crisp. Game rules are the same as the 3D build; only the drawing changed.
 import { WORLDS, LEVELS } from './levels.js';
 import { sfx, initAudio, setMuted, isMuted } from './audio.js';
-import { TS, buildSprites } from './sprites.js';
+import { TS, Q, buildSprites } from './sprites.js';
 
 /* ------------------------------------------------------------------ */
 /*  Setup                                                              */
@@ -16,6 +16,7 @@ const writeSave = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(sa
 const ACCENT = { jungle: '#7fd36b', sand: '#f0c060', ember: '#ff7a3a' };
 const VW = 9 * TS;           // exactly nine tiles across, like the original
 let VH = 200;
+let sc = 1;
 const canvas = $('#game');
 const ctx = canvas.getContext('2d');
 const spriteCache = {};
@@ -847,69 +848,93 @@ function headSprite(dx, dz) {
   return s;
 }
 
-const solidCell = (x, y) => x < 0 || y < 0 || x >= W || y >= H || cells[y][x].t === 'wall' || cells[y][x].t === 'pillar';
+// draw a sprite at its natural size (sprites are authored at Q times the tile size)
+function dr(img, x, y, w, h) {
+  if (w === undefined) ctx.drawImage(img, x, y, img.width / Q, img.height / Q);
+  else ctx.drawImage(img, x, y, w, h);
+}
+function blob(x, y, rx, ry, a) {
+  ctx.fillStyle = `rgba(0,0,0,${a})`;
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+const isStone = (x, y) => x < 0 || y < 0 || x >= W || y >= H || ['wall', 'pillar', 'crack'].includes(cells[y][x].t);
+function nearOpen(x, y) {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && !isStone(x + dx, y + dy)) return true;
+  return false;
+}
+
+function drawStone(c, x, y, h) {
+  if (!nearOpen(c.x, c.y) && c.t !== 'crack') { dr(S.ruin[h % 8], x, y); return; }
+  const below = !isStone(c.x, c.y + 1);
+  dr(below ? S.wallFace[h % 4] : S.wallTop[h % 4], x, y);
+  if (!isStone(c.x, c.y - 1)) dr(S.edgeT, x, y);
+  if (!isStone(c.x - 1, c.y)) dr(S.edgeL, x, y);
+  if (!isStone(c.x + 1, c.y)) dr(S.edgeR, x + TS - 4, y);
+}
 
 function drawTile(c, ox, oy) {
   const x = c.x * TS - ox, y = c.y * TS - oy;
   const h = hash(c.x, c.y);
   if (c.t === 'wall' || c.t === 'pillar') {
     if (c.fireObj) {
-      ctx.drawImage(S.ruin[h % 6], x, y);
-      ctx.drawImage(headSprite(c.fireObj.dx, c.fireObj.dz), x, y);
-      if (c.fireObj.warn > 0) { ctx.fillStyle = `rgba(255,70,0,${0.35 * c.fireObj.warn})`; ctx.fillRect(x + 2, y + 2, 12, 12); }
+      dr(S.ruin[h % 8], x, y);
+      dr(headSprite(c.fireObj.dx, c.fireObj.dz), x, y);
+      if (c.fireObj.warn > 0) { ctx.fillStyle = `rgba(255,90,0,${0.4 * c.fireObj.warn})`; ctx.fillRect(x + 4, y + 4, 24, 24); }
       return;
     }
-    // ledges that face the climber get the brick face; the deep wall behind is dark ruin
-    const below = c.y + 1 < H && !solidCell(c.x, c.y + 1);
-    const side = !solidCell(c.x - 1, c.y) || !solidCell(c.x + 1, c.y);
-    ctx.drawImage(below || side ? S.wall[h % 4] : S.ruin[h % 6], x, y);
+    drawStone(c, x, y, h);
     return;
   }
-  ctx.drawImage(S.floor[h % 4], x, y);
-  if (c.t === 'pit') ctx.drawImage(S.pit, x, y);
+  if (c.t === 'crack') {
+    let jx = 0;
+    if (c.breaking) jx = (Math.random() - 0.5) * 2.5;
+    drawStone(c, x + jx, y, h);
+    dr(S.crack, x + jx, y);
+    return;
+  }
+  dr(S.floor[h % 4], x, y);
+  if (isStone(c.x, c.y - 1)) dr(S.shT, x, y);
+  if (isStone(c.x - 1, c.y)) dr(S.shL, x, y);
+  if (isStone(c.x + 1, c.y)) dr(S.shR, x + TS - 9, y);
+  if (c.t === 'pit') dr(S.pit, x, y);
   else if (c.t === 'crumble') {
     let jx = 0, jy = 0;
-    if (c.crumbling) { jx = Math.round((Math.random() - 0.5) * 2); jy = Math.round((Math.random() - 0.5) * 2); }
-    ctx.drawImage(S.crumble, x + jx, y + jy);
-  } else if (c.t === 'crack') {
-    let jx = 0;
-    if (c.breaking) jx = Math.round((Math.random() - 0.5) * 2);
-    ctx.drawImage(S.wall[h % 4], x + jx, y);
-    ctx.drawImage(S.crack, x + jx, y);
+    if (c.crumbling) { jx = (Math.random() - 0.5) * 2.5; jy = (Math.random() - 0.5) * 2.5; }
+    dr(S.crumble, x + jx, y + jy);
   } else if (c.t === 'spike' && c.spike) {
     const p = spPhase(c);
     const up = p >= 2.0 && p < 2.9;
-    ctx.drawImage(up ? S.spikeUp : S.spikeDown, x, y);
-    if (p >= 1.7 && p < 2.0 && Math.floor(gameTime * 16) % 2) { ctx.fillStyle = 'rgba(255,40,20,0.45)'; ctx.fillRect(x + 1, y + 1, 14, 14); }
+    dr(up ? S.spikeUp : S.spikeDown, x, y);
+    if (p >= 1.7 && p < 2.0 && Math.floor(gameTime * 16) % 2) { ctx.fillStyle = 'rgba(255,40,20,0.4)'; ctx.fillRect(x + 2, y + 2, 28, 28); }
   } else if (c.t === 'door' && !c.open) {
     if (c.opening) {
       const k = Math.min(1, (anims.find((a) => a.type === 'door' && a.c === c) || { t: 1 }).t / 0.8);
-      const hgt = Math.round(TS * (1 - k));
-      if (hgt > 0) ctx.drawImage(S.door, 0, 0, TS, hgt, x, y, TS, hgt);
-    } else ctx.drawImage(S.door, x, y);
+      const hgt = TS * (1 - k);
+      if (hgt > 0.5) ctx.drawImage(S.door, 0, 0, S.door.width, hgt * Q, x, y, TS, hgt);
+    } else dr(S.door, x, y);
   } else if (c.t === 'exit') {
-    ctx.drawImage(exitSealed ? S.exitSealed : S.exit, x, y);
+    dr(exitSealed ? S.exitSealed : S.exit, x, y);
   }
-  if (c.cp) {
-    ctx.drawImage(c.active ? S.cpOn : S.cp, x, y);
-  }
+  if (c.cp) dr(c.active ? S.cpOn : S.cp, x, y);
 }
 
 function render(t) {
-  ctx.imageSmoothingEnabled = false;
+  ctx.setTransform(sc, 0, 0, sc, 0, 0);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#07060a';
-  ctx.fillRect(0, 0, VW, VH);
+  ctx.fillRect(0, 0, VW, VH + 2);
 
-  // camera: follow the climber, clamped to the temple, whole pixels only
+  // camera: follow the climber, clamped to the temple
   const mw = W * TS, mh = H * TS;
   let tx = P.pos.x * TS + TS / 2 - VW / 2;
   let ty = P.pos.z * TS + TS / 2 - VH * 0.55;
   tx = mw <= VW ? (mw - VW) / 2 : Math.max(0, Math.min(mw - VW, tx));
   ty = mh <= VH ? (mh - VH) / 2 : Math.max(0, Math.min(mh - VH, ty));
   if (cam.snap) { cam.x = tx; cam.y = ty; cam.snap = false; }
-  const k = Math.min(1, 1 / 60 * 9);
+  const k = Math.min(1, (1 / 60) * 9);
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
-  const sh = cam.shake > 0 ? cam.shake * 4 : 0;
+  const sh = cam.shake > 0 ? cam.shake * 6 : 0;
   const ox = Math.round(cam.x + (sh ? (Math.random() - 0.5) * sh : 0));
   const oy = Math.round(cam.y + (sh ? (Math.random() - 0.5) * sh : 0));
   cam.ox = ox; cam.oy = oy;
@@ -918,21 +943,20 @@ function render(t) {
   const y0 = Math.max(0, Math.floor(oy / TS)), y1 = Math.min(H - 1, Math.floor((oy + VH) / TS));
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) drawTile(cells[y][x], ox, oy);
 
-  // checkpoint pulse + exit glow
+  // checkpoint pulse
   for (const c of checkpoints) {
-    const cx = c.x * TS - ox + 8, cy = c.y * TS - oy + 8;
-    const r = 8 + ((t * 8) % 5);
-    ctx.strokeStyle = c.active ? 'rgba(125,255,154,0.5)' : 'rgba(79,232,255,0.55)';
-    ctx.strokeRect(Math.round(cx - r), Math.round(cy - r), Math.round(r * 2), Math.round(r * 2));
+    const cx = c.x * TS - ox + 16, cy = c.y * TS - oy + 24, r = 10 + ((t * 10) % 8);
+    ctx.strokeStyle = c.active ? `rgba(125,255,154,${0.6 - (r - 10) / 16})` : `rgba(79,232,255,${0.7 - (r - 10) / 14})`;
+    ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(cx, cy, r, r * 0.4, 0, 0, Math.PI * 2); ctx.stroke();
   }
   if (marker) {
     marker.t += 1 / 60;
-    const mx = marker.x * TS - ox, my = marker.y * TS - oy;
-    ctx.fillStyle = Math.floor(marker.t * 6) % 2 ? '#ffffff' : '#ffd25a';
-    ctx.fillRect(mx + 1, my + 1, 3, 1); ctx.fillRect(mx + 1, my + 1, 1, 3);
-    ctx.fillRect(mx + 12, my + 1, 3, 1); ctx.fillRect(mx + 14, my + 1, 1, 3);
-    ctx.fillRect(mx + 1, my + 14, 3, 1); ctx.fillRect(mx + 1, my + 12, 1, 3);
-    ctx.fillRect(mx + 12, my + 14, 3, 1); ctx.fillRect(mx + 14, my + 12, 1, 3);
+    const mx = marker.x * TS - ox, my = marker.y * TS - oy, p = 2 + Math.sin(marker.t * 8) * 1.2;
+    ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const cx = mx + 16 + sx * (13 - p), cy = my + 16 + sy * (13 - p);
+      ctx.beginPath(); ctx.moveTo(cx, cy - sy * 6); ctx.lineTo(cx, cy); ctx.lineTo(cx - sx * 6, cy); ctx.stroke();
+    }
   }
 
   // y-sorted objects
@@ -941,72 +965,93 @@ function render(t) {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const c = cells[y][x];
     if (c.item && c.item !== 'orb' && !c.bush && c.item !== 'hammer' && !c.hidden) objs.push({ y: y + 0.01, d: () => drawItem(c, ox, oy, t) });
-    if (c.orbUsed !== undefined || orbs.includes(c)) objs.push({ y: y + 0.01, d: () => ctx.drawImage(c.orbUsed ? S.orbOff : S.orb, c.x * TS - ox, c.y * TS - oy + (c.orbUsed ? 0 : Math.round(Math.sin(t * 3))) ) });
-    if (c.bush) objs.push({ y: y + 0.4, d: () => ctx.drawImage(S.shrub[hash(c.x, c.y) % 2], c.x * TS - ox, c.y * TS - oy) });
+    if (orbs.includes(c)) objs.push({ y: y + 0.01, d: () => { blob(c.x * TS - ox + 16, c.y * TS - oy + 29, 8, 2.6, 0.3); dr(c.orbUsed ? S.orbOff : S.orb, c.x * TS - ox, c.y * TS - oy + (c.orbUsed ? 0 : Math.sin(t * 3) * 1.2)); } });
+    if (c.bush) objs.push({ y: y + 0.4, d: () => { blob(c.x * TS - ox + 16, c.y * TS - oy + 27, 12, 3.4, 0.3); dr(S.shrub[hash(c.x, c.y) % 2], c.x * TS - ox, c.y * TS - oy + Math.sin(t * 2 + c.x) * 0.5); } });
   }
   for (const b of blocks) if (visible(b.x, b.y)) objs.push({ y: b.y + 0.3, d: () => {
-    const bx = Math.round(b.x * TS - ox), by = Math.round(b.y * TS - oy);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(bx + 2, by + 13, 12, 2);
-    ctx.drawImage(S.rock, bx, by);
+    const bx = b.x * TS - ox, by = b.y * TS - oy;
+    blob(bx + 16, by + 28, 12, 3.6, 0.35);
+    dr(S.rock, bx, by - 1);
   } });
   for (const s of sentinels) if (visible(s.x, s.z)) objs.push({ y: s.z + 0.2, d: () => {
-    const fr = Math.floor(t * 5) % 2;
-    ctx.drawImage((s.face > 0 ? S.snake : S.snakeL)[P.freeze > 0 ? 0 : fr], Math.round(s.x * TS - ox), Math.round(s.z * TS - oy));
-    if (P.freeze > 0) { ctx.fillStyle = 'rgba(150,230,255,0.5)'; ctx.fillRect(Math.round(s.x * TS - ox) + 2, Math.round(s.z * TS - oy) + 4, 12, 9); }
+    const fr = Math.floor(t * 5) % 2, sx = s.x * TS - ox, sy = s.z * TS - oy;
+    blob(sx + 16, sy + 27, 11, 3, 0.3);
+    dr((s.face > 0 ? S.snake : S.snakeL)[P.freeze > 0 ? 0 : fr], sx, sy);
+    if (P.freeze > 0) { ctx.fillStyle = 'rgba(150,230,255,0.45)'; ctx.fillRect(sx + 4, sy + 8, 24, 18); }
   } });
   if (boss) objs.push({ y: boss.z + 0.6, d: () => drawBoss(ox, oy, t) });
   objs.push({ y: P.pos.z + 0.5, d: () => drawExplorer(ox, oy, t) });
   objs.sort((a, b) => a.y - b.y);
   for (const o of objs) o.d();
 
-  // flames along fire passages
+  // flames along fire passages (additive glow)
+  ctx.globalCompositeOperation = 'lighter';
   for (const f of fires) {
     if (f.ext <= 0) continue;
     for (let i = 1; i <= f.len; i++) {
       if (f.ext <= (i - 1) / f.len) break;
       const fr = (Math.floor(t * 14) + i) % 4;
-      ctx.drawImage(flameSprite(fr, f.dx, f.dz), Math.round((f.x + f.dx * i) * TS - ox), Math.round((f.z + f.dz * i) * TS - oy));
+      const fx = (f.x + f.dx * i) * TS - ox, fy = (f.z + f.dz * i) * TS - oy;
+      ctx.globalAlpha = Math.min(1, f.ext * f.len - (i - 1) + 0.2);
+      dr(flameSprite(fr, f.dx, f.dz), fx, fy);
+      const g2 = ctx.createRadialGradient(fx + 16, fy + 16, 2, fx + 16, fy + 16, 26);
+      g2.addColorStop(0, 'rgba(255,150,40,0.35)'); g2.addColorStop(1, 'rgba(255,150,40,0)');
+      ctx.fillStyle = g2; ctx.fillRect(fx - 10, fy - 10, 52, 52);
     }
   }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   drawAnims(ox, oy, t);
 
-  // boss slam warning
   if (boss && boss.slam) {
     const a = 0.25 + 0.2 * Math.sin(t * 30);
     ctx.fillStyle = `rgba(255,40,20,${a})`;
     ctx.fillRect((boss.slam.cx - 1) * TS - ox, (boss.slam.cy - 1) * TS - oy, 3 * TS, 3 * TS);
   }
-  // lightning
   for (const b of bolts) {
-    ctx.strokeStyle = `rgba(157,246,255,${Math.min(1, b.life * 3)})`; ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(157,246,255,${Math.min(1, b.life * 3)})`; ctx.lineWidth = 3;
     ctx.beginPath();
-    const ax = b.x1 * TS + 8 - ox, ay = b.y1 * TS + 6 - oy, bx = b.x2 * TS + 8 - ox, by = b.y2 * TS + 4 - oy;
+    const ax = b.x1 * TS + 16 - ox, ay = b.y1 * TS + 12 - oy, bx = b.x2 * TS + 16 - ox, by = b.y2 * TS + 8 - oy;
     ctx.moveTo(ax, ay);
-    for (let i = 1; i < 6; i++) ctx.lineTo(ax + (bx - ax) * i / 6 + (Math.random() - 0.5) * 6, ay + (by - ay) * i / 6 + (Math.random() - 0.5) * 6);
+    for (let i = 1; i < 6; i++) ctx.lineTo(ax + (bx - ax) * i / 6 + (Math.random() - 0.5) * 10, ay + (by - ay) * i / 6 + (Math.random() - 0.5) * 10);
     ctx.lineTo(bx, by); ctx.stroke();
   }
-  // particles
+  ctx.globalCompositeOperation = 'lighter';
   for (const p of parts) {
     ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 2));
     ctx.fillStyle = p.col;
-    ctx.fillRect(Math.round(p.x - ox), Math.round(p.y - oy), 2, 2);
+    ctx.beginPath(); ctx.arc(p.x - ox, p.y - oy, 1.8 * Math.max(0.3, p.life / 0.8) + 0.6, 0, 6.3); ctx.fill();
   }
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+
+  // warm lantern glow around the climber, dark vignette at the edges
+  const gx = P.pos.x * TS - ox + 16, gy = P.pos.z * TS - oy + 12;
+  const lg2 = ctx.createRadialGradient(gx, gy, 6, gx, gy, 120);
+  lg2.addColorStop(0, 'rgba(255,225,150,0.14)'); lg2.addColorStop(1, 'rgba(255,225,150,0)');
+  ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = lg2; ctx.fillRect(0, 0, VW, VH); ctx.globalCompositeOperation = 'source-over';
+  const vg = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.28, VW / 2, VH / 2, VH * 0.68);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(6,4,2,0.5)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, VW, VH);
 }
 
 function drawItem(c, ox, oy, t) {
   const x = c.x * TS - ox, y = c.y * TS - oy;
-  const bob = Math.round(Math.sin(t * 3 + c.x + c.y) * 1);
+  const bob = Math.sin(t * 3 + c.x + c.y) * 1.4;
+  const grounded = c.item === 'relic';
+  blob(x + 16, y + 28, grounded ? 12 : 8 - bob * 0.3, 3, 0.3);
   switch (c.item) {
-    case 'gem': ctx.drawImage(S.gem[Math.floor(t * 2.5 + c.x) % 2], x, y + bob); break;
-    case 'key': ctx.drawImage(S.key, x, y + bob); break;
-    case 'boots': ctx.drawImage(S.boots, x, y + bob); break;
-    case 'snow': ctx.drawImage(S.snow, x, y + bob); break;
-    case 'relic': ctx.drawImage(S.chest, x, y); break;
+    case 'gem': dr(S.gem[Math.floor(t * 2.5 + c.x) % 2], x, y + bob - 1); break;
+    case 'key': dr(S.key, x, y + bob); break;
+    case 'boots': dr(S.boots, x, y + bob); break;
+    case 'snow': dr(S.snow, x, y + bob); break;
+    case 'relic': dr(S.chest, x, y); break;
     default: break;
   }
-  if (c.item === 'gem' || c.item === 'key') {
-    if (Math.floor(t * 4 + c.x * 3 + c.y) % 6 === 0) { ctx.fillStyle = '#fff'; ctx.fillRect(x + 3 + ((c.x * 5) % 8), y + 3 + ((c.y * 3) % 6), 1, 1); }
+  if (c.item === 'gem' || c.item === 'key' || c.item === 'relic') {
+    const ph = (t * 1.6 + c.x * 0.37 + c.y * 0.21) % 1;
+    if (ph < 0.3) {
+      const s = Math.sin((ph / 0.3) * Math.PI) * 3.2, sx = x + 21, sy = y + 9 + bob;
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(sx - s, sy); ctx.lineTo(sx + s, sy); ctx.moveTo(sx, sy - s); ctx.lineTo(sx, sy + s); ctx.stroke();
+    }
   }
 }
 
@@ -1017,28 +1062,30 @@ function drawAnims(ox, oy, t) {
       const fall = 0.95;
       if (a.t < fall) {
         const k = a.t / fall;
-        ctx.strokeStyle = Math.floor(a.t * 14) % 2 ? '#ff4a2a' : '#ffd25a';
-        ctx.strokeRect(x + 2, y + 2, 12, 12);
-        ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(x + 4 + (1 - k) * 2, y + 13, 8 - (1 - k) * 3, 2);
-        ctx.drawImage(S.rock, x, Math.round(y - (1 - k * k) * 88));
-      } else if (a.t < fall + 0.7) ctx.drawImage(S.rock, x, y);
-      else { const k = Math.min(1, (a.t - fall - 0.7) / 0.3); const s = Math.round(TS * (1 - k)); if (s > 0) ctx.drawImage(S.rock, x + (TS - s) / 2, y + (TS - s), s, s); }
+        ctx.strokeStyle = Math.floor(a.t * 14) % 2 ? '#ff4a2a' : '#ffd25a'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(x + 16, y + 26, 12, 5, 0, 0, 6.3); ctx.stroke();
+        blob(x + 16, y + 27, 6 + k * 7, 2 + k * 2, 0.15 + k * 0.25);
+        dr(S.rock, x, y - (1 - k * k) * 176);
+      } else if (a.t < fall + 0.7) { blob(x + 16, y + 28, 12, 3.6, 0.35); dr(S.rock, x, y - 1); }
+      else { const k = Math.min(1, (a.t - fall - 0.7) / 0.3); const s = TS * (1 - k); if (s > 1) dr(S.rock, x + (TS - s) / 2, y + (TS - s), s, s); }
     } else if (a.type === 'chest') {
       const x = a.c.x * TS - ox, y = a.c.y * TS - oy;
       const k = Math.min(1, a.t / 0.5);
-      ctx.drawImage(S.chestOpen, x, y);
-      ctx.drawImage(S.gem[Math.floor(a.t * 6) % 2], x, Math.round(y - 4 - k * 12 + Math.sin(a.t * 6)));
+      dr(S.chestOpen, x, y);
+      ctx.globalAlpha = Math.max(0, 1 - Math.max(0, a.t - 1.6) / 0.6);
+      dr(S.gem[Math.floor(a.t * 6) % 2], x, y - 6 - k * 24 + Math.sin(a.t * 6) * 1.5);
+      ctx.globalAlpha = 1;
     } else if (a.type === 'shrink') {
-      const k = Math.min(1, a.t / 0.25), s = Math.round(TS * (1 - k));
-      if (s > 0) ctx.drawImage(S.shrub[hash(a.c.x, a.c.y) % 2], a.c.x * TS - ox + (TS - s) / 2, a.c.y * TS - oy + (TS - s), s, s);
+      const k = Math.min(1, a.t / 0.25), s = TS * (1 - k);
+      if (s > 1) dr(S.shrub[hash(a.c.x, a.c.y) % 2], a.c.x * TS - ox + (TS - s) / 2, a.c.y * TS - oy + (TS - s), s, s);
     } else if (a.type === 'crumble' && a.t >= 0.4) {
-      const k = (a.t - 0.4) / 0.6, s = Math.max(1, Math.round(TS * (1 - k)));
+      const k = (a.t - 0.4) / 0.6, s = Math.max(1, TS * (1 - k));
       ctx.globalAlpha = 1 - k;
-      ctx.drawImage(S.crumble, a.c.x * TS - ox + (TS - s) / 2, a.c.y * TS - oy + (TS - s) / 2 + k * 6, s, s);
+      dr(S.crumble, a.c.x * TS - ox + (TS - s) / 2, a.c.y * TS - oy + (TS - s) / 2 + k * 12, s, s);
       ctx.globalAlpha = 1;
     } else if (a.type === 'sink') {
-      const k = Math.min(1, a.t / 0.35), s = Math.max(1, Math.round(TS * (1 - k)));
-      ctx.drawImage(S.rock, a.x * TS - ox + (TS - s) / 2, a.y * TS - oy + (TS - s) / 2, s, s);
+      const k = Math.min(1, a.t / 0.35), s = Math.max(1, TS * (1 - k));
+      dr(S.rock, a.x * TS - ox + (TS - s) / 2, a.y * TS - oy + (TS - s) / 2, s, s);
     }
   }
 }
@@ -1048,29 +1095,27 @@ function drawBoss(ox, oy, t) {
   let alpha = 1, scale = 1;
   if (b.dead) { const k = Math.min(1, (b.deathT || 0) / 1.2); if (k >= 1) return; alpha = 1 - k; scale = 1 - k * 0.4; }
   if (b.stun > 0 && Math.floor(t * 10) % 2) alpha *= 0.55;
-  const x = Math.round(b.x * TS - ox + 8 - 16 * scale), y = Math.round(b.z * TS - oy + 14 - 30 * scale + (b.moving ? Math.sin(t * 10) : 0));
-  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(Math.round(b.x * TS - ox) - 2, Math.round(b.z * TS - oy) + 13, 20, 3);
+  const bx = b.x * TS - ox, by = b.z * TS - oy;
+  blob(bx + 16, by + 29, 26, 6, 0.35 * alpha);
   ctx.globalAlpha = alpha;
-  ctx.drawImage(S.golem, x, y, 32 * scale, 32 * scale);
+  dr(S.golem, bx + 16 - 32 * scale, by + 32 - 64 * scale + (b.moving ? Math.sin(t * 10) * 1.5 : 0), 64 * scale, 64 * scale);
   ctx.globalAlpha = 1;
 }
 
 function drawExplorer(ox, oy, t) {
   if (P.inv > 0 && state === 'play' && Math.floor(P.inv * 14) % 2) return;
-  const x = Math.round(P.pos.x * TS - ox), y = Math.round(P.pos.z * TS - oy);
-  ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(x + 4, y + 14, 8, 2);
+  const x = P.pos.x * TS - ox, y = P.pos.z * TS - oy;
+  blob(x + 16, y + 29, 9, 3, 0.32);
   let spr;
   const fr = Math.floor(P.phase) % 2;
   if (state === 'won') spr = S.expl.front[Math.floor(t * 4) % 2];
   else if (!P.moving) spr = S.expl.hang;
-  else if (P.dir && P.dir.z < -0.3) spr = S.expl.back[fr];
   else if (P.dir && P.dir.z > 0.3) spr = S.expl.front[fr];
   else spr = S.expl.back[fr];
-  const bob = P.moving ? (fr ? -1 : 0) : 0;
-  if (P.face < 0 && !(P.dir && Math.abs(P.dir.z) > 0.7 && P.moving)) {
-    ctx.save(); ctx.translate(x + TS, y + bob); ctx.scale(-1, 1); ctx.drawImage(spr, 0, 0); ctx.restore();
-  } else ctx.drawImage(spr, x, y + bob);
-  if (P.hammer && P.path.length && P.path[P.path.length - 1] && cells[P.path[P.path.length - 1][1]][P.path[P.path.length - 1][0]].breaking) ctx.drawImage(S.hammer, x + 6, y - 6);
+  const bob = P.moving ? (fr ? -1.6 : 0) : Math.sin(t * 2) * 0.5;
+  dr(spr, x, y + bob - 2);
+  const end = P.path.length ? P.path[P.path.length - 1] : null;
+  if (P.hammer && end && cells[end[1]][end[0]].breaking) dr(S.hammer, x + 8 + Math.sin(t * 24) * 3, y - 14);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1316,8 +1361,10 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 /* ------------------------------------------------------------------ */
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  VH = Math.max(120, Math.round(VW * h / w));
-  canvas.width = VW; canvas.height = VH;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  VH = VW * h / w;
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  sc = canvas.width / VW;
   cam.snap = true;
 }
 window.addEventListener('resize', resize);
