@@ -170,6 +170,19 @@ export function genMaze(o) {
     leaves.splice(t, 1); placedCracks++;
   }
 
+  /* the hidden hammer: cracked walls stay solid until it is found. It is buried under leaves
+     in the dead end farthest from the start, so only a thorough explorer stumbles onto it. */
+  if (cracks > 0) {
+    let best = -1, bd = -1;
+    leaves.forEach((leaf, k) => {
+      const [lx, ly] = cellOf(leaf);
+      if (used.has(key(lx, ly))) return;
+      const d = Math.hypot(lx - startX, ly - startY);
+      if (d > bd) { bd = d; best = k; }
+    });
+    if (best >= 0) { const [lx, ly] = cellOf(leaves.splice(best, 1)[0]); setCell(lx, ly, 'H'); }
+  }
+
   /* diamonds in the rest of the dead ends, rooms and corridors */
   for (const leaf of leaves) {
     const [lx, ly] = cellOf(leaf);

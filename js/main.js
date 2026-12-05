@@ -306,6 +306,7 @@ function loadLevel(i) {
         case 'g': c.bush = true; break;
         case 'J': c.item = 'boots'; break;
         case 'N': c.item = 'snow'; break;
+        case 'H': c.item = 'hammer'; c.bush = true; break;
         case 'D': c.item = 'gem'; break;
         case 'h': c.item = 'gem'; c.hidden = true; break;
         case 'K': c.item = 'key'; break;
@@ -431,6 +432,15 @@ function loadLevel(i) {
       pg.position.set(c.x, 0.55, c.y);
       world.add(pg);
       c.itemMesh = pg; c.isPower = true;
+      gems.push(c);
+    } else if (c.item === 'hammer') {
+      // buried under the undergrowth: no model is visible until it is picked up
+      const hm = new THREE.Group();
+      const handle = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: 0x8a5a2a })); handle.scale.set(0.07, 0.5, 0.07);
+      const head = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: 0x8c949c })); head.scale.set(0.32, 0.18, 0.18); head.position.y = 0.24;
+      hm.add(handle, head); hm.position.set(c.x, 0.55, c.y); hm.visible = false;
+      world.add(hm);
+      c.itemMesh = hm; c.isPower = true;
       gems.push(c);
     } else if (c.item === 'relic') {
       const r = new THREE.Group();
@@ -639,7 +649,7 @@ function loadLevel(i) {
   P.pos.set(start.x, 0, start.y);
   P.yaw = Math.PI;
   P.speed = 0; P.path = []; P.idx = 0; P.stepping = false; P.push = null; P.pending = null;
-  P.hearts = 3; P.keys = 0; P.gems = 0; P.relic = false; P.inv = 0; P.hits = 0; P.retries = 0; P.boots = 0; P.snow = 0; P.freeze = 0;
+  P.hearts = 3; P.keys = 0; P.gems = 0; P.relic = false; P.inv = 0; P.hits = 0; P.retries = 0; P.boots = 0; P.snow = 0; P.freeze = 0; P.hammer = false;
   P.lastSafe = { x: start.x, y: start.y };
   P.respawn = { x: start.x, y: start.y };
   P.cur = cells[start.y][start.x];
@@ -691,7 +701,7 @@ function stepCost(x, y, dx, dy) {
   const diag = dx !== 0 && dy !== 0;
   let cost = diag ? 1.414 : 1;
   if (c.t === 'wall' || c.t === 'pit' || c.t === 'pillar') return null;
-  if (c.t === 'crack') return (crackDest === c && !diag) ? 3 : null;
+  if (c.t === 'crack') return (P.hammer && crackDest === c && !diag) ? 3 : null;
   if (c.t === 'door' && !c.open && P.keys <= 0) return null;
   if (c.t === 'door' && diag) return null;
   if (c.t === 'crumble') { if (diag) return null; cost += 1; }
@@ -813,6 +823,7 @@ function beginStep() {
   if (c.t === 'pit' || c.t === 'wall' || c.t === 'pillar') { stopPath(); return false; }
 
   if (c.t === 'crack') {
+    if (!P.hammer) { stopPath(); return false; }
     if (!c.breaking) {
       c.breaking = true;
       sfx('crack');
@@ -944,6 +955,7 @@ function crumble(c) {
 function collect(c) {
   const m = c.itemMesh;
   const color = c.item === 'gem' ? 0x6ff2ff : c.item === 'snow' ? 0x9fe8ff : 0xffd25a;
+  if (c.item === 'hammer') m.visible = true;
   burst(c.x, 0.6, c.y, color, c.item === 'relic' ? 40 : c.item === 'gem' ? 16 : 22);
   if (c.item === 'relic') {
     m.userData.amber.visible = true;
@@ -954,6 +966,7 @@ function collect(c) {
   else if (c.item === 'relic') { P.relic = true; sfx('secret'); toast('✦ Treasure chest opened! ✦', 2800); }
   else if (c.item === 'boots') { P.boots = 14; sfx('secret'); toast('👟 Speed boots! Run faster for 14 seconds.', 2200); }
   else if (c.item === 'snow') { P.snow++; sfx('key'); toast('❄ Snowflake! Tap ❄ to freeze the snakes.', 2600); }
+  else if (c.item === 'hammer') { P.hammer = true; sfx('secret'); burst(c.x, 0.6, c.y, 0xffd25a, 30); toast('🔨 A hidden hammer! Tap a cracked wall to smash it.', 3600); }
   else if (c.item === 'key') { P.keys++; sfx('key'); toast('Key found!'); }
   c.item = null;
   if (c.isRelic) gems = gems.filter((g) => g !== c);
@@ -1551,6 +1564,7 @@ function tapScreen(px, py) {
     const hits = raycaster.intersectObjects(crackMeshes.map((e) => e.mesh), false);
     if (hits.length) {
       const e = crackMeshes.find((c) => c.mesh === hits[0].object);
+      if (e && !P.hammer) { sfx('locked'); toast('Solid stone. Only a hammer could break it...', 2400); return; }
       if (e) { sfx('tap'); setDestination(e.cell.x, e.cell.y); return; }
     }
   }
@@ -1639,6 +1653,7 @@ function updateHUD() {
   $('#snowBtn').classList.toggle('hidden', !(P.snow > 0));
   $('#snowCount').textContent = P.snow > 1 ? P.snow : '';
   $('#bootsIcon').classList.toggle('hidden', !(P.boots > 0));
+  $('#hammerIcon').classList.toggle('hidden', !P.hammer);
 }
 
 const NODE_X = [18, 58, 82, 52, 22];
@@ -1702,7 +1717,8 @@ const TIPS = [
   ['T', '🪨', 'Red rings mean a stone is about to fall. Keep moving and dodge!'],
   ['^', '⚠️', 'Spikes rise and sink on a rhythm. Cross when they are down.'],
   ['~', '🪨', 'Cracked floor tiles fall once you step off. Go one way only!'],
-  ['%', '🔨', 'Cracked walls hide secrets. Tap one to break through.'],
+  ['%', '🧱', 'Cracked walls hide secrets, but they are solid stone until you find the hammer.'],
+  ['H', '🔨', 'A hammer is hidden somewhere in a far dead end, under the leaves. Explore to find it.'],
   ['R', '🧰', 'A treasure chest of amber gems waits in a secret room.'],
   ['J', '👟', 'Speed boots make you run faster for a while.'],
   ['N', '❄️', 'A snowflake freezes snakes. Collect it, then tap the ❄ button.'],

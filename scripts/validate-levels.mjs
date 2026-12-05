@@ -14,6 +14,7 @@ function solve(map) {
   const keyAt = {};
   let start = null, blocks = [], nd = 0, nb = 0, nc = 0, nf = 0, ndg = 0, nz = 0, nk = 0;
   const zAt = {};
+  const hammerAt = {};
   let totalGems = 0, totalRelics = 0;
   for (let y = 0; y < H; y++) {
     cells[y] = [];
@@ -30,6 +31,7 @@ function solve(map) {
       if (ch === 'd') { idx.dgem[k] = ndg++; collect[k] = 'gem'; totalGems++; }
       if (ch === 'D' || ch === 'h') { collect[k] = 'gem'; totalGems++; }
       if (ch === 'R') { collect[k] = 'relic'; totalRelics++; }
+      if (ch === 'H') { collect[k] = 'hammer'; hammerAt[k] = true; }
       if (ch === 'K') { keyAt[k] = nk++; }
       if (ch === 'Z') { zAt[k] = nz++; }
       if (ch === '@') start = [x, y];
@@ -41,8 +43,8 @@ function solve(map) {
   if (!map.some((r) => r.includes('X'))) return { error: 'no exit' };
 
   const bit = (m, i) => (m >> i) & 1;
-  const s0 = { x: start[0], y: start[1], held: 0, km: 0, dm: 0, bm: 0, cm: 0, fm: 0, zm: 0, dg: 0, blocks: blocks.slice().sort((a, b) => a - b) };
-  const keyOf = (s) => `${s.x},${s.y}|${s.held}|${s.km}|${s.dm}|${s.bm}|${s.cm}|${s.fm}|${s.zm}|${s.dg}|${s.blocks.join(',')}`;
+  const s0 = { x: start[0], y: start[1], held: 0, km: 0, dm: 0, bm: 0, cm: 0, fm: 0, zm: 0, dg: 0, hm: 0, blocks: blocks.slice().sort((a, b) => a - b) };
+  const keyOf = (s) => `${s.x},${s.y}|${s.held}|${s.km}|${s.dm}|${s.bm}|${s.cm}|${s.fm}|${s.zm}|${s.dg}|${s.hm}|${s.blocks.join(',')}`;
   const seen = new Set([keyOf(s0)]);
   let queue = [s0], steps = 0, visited = 0;
   let solvedAt = -1, bestD = -1, allZ = false;
@@ -70,7 +72,7 @@ function solve(map) {
           if (s.held <= 0) continue;
           n.held = s.held - 1; n.dm = s.dm | (1 << idx.door[nk]);
         }
-        if (c.t === 'crack') { n.bm = s.bm | (1 << idx.crack[nk]); }
+        if (c.t === 'crack') { if (!s.hm) continue; n.bm = s.bm | (1 << idx.crack[nk]); }
         const bi = s.blocks.indexOf(nk);
         if (bi >= 0) {
           const bx = nx + dx, by = ny + dy;
@@ -89,6 +91,7 @@ function solve(map) {
         if (nk in collect) touched.add(nk);
         if (nk in idx.dgem) n.dg = s.dg | (1 << idx.dgem[nk]);
         if (nk in keyAt && !bit(n.km, keyAt[nk])) { n.km |= 1 << keyAt[nk]; n.held++; }
+        if (nk in hammerAt) n.hm = 1;
         if (nk in zAt) n.zm = s.zm | (1 << zAt[nk]);
         if (c.t === 'exit') {
           if (n.zm !== fullZ) continue; // sealed until the boss falls

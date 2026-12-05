@@ -5,6 +5,7 @@
 //   ^  spike trap      O  pit             B  boulder          g  undergrowth (clears when walked through)
 //   C  checkpoint      P  pillar          %  cracked wall (tap it: secret!)
 //   R  treasure chest  S  patrolling guard   M  boss          Z  power orb (hurts the boss)
+//   H  hidden hammer (buried under leaves; cracked walls are solid until you have it)
 //
 // Stages are generated (js/gen.js) from a seed, so they are big winding mazes;
 // boss stages put an arena on top. Check them with: node scripts/validate-levels.mjs
