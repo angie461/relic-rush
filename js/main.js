@@ -304,6 +304,8 @@ function loadLevel(i) {
         case 'C': c.cp = true; break;
         case '@': start = { x, y }; c.special = true; break;
         case 'g': c.bush = true; break;
+        case 'J': c.item = 'boots'; break;
+        case 'N': c.item = 'snow'; break;
         case 'D': c.item = 'gem'; break;
         case 'h': c.item = 'gem'; c.hidden = true; break;
         case 'K': c.item = 'key'; break;
@@ -411,6 +413,25 @@ function loadLevel(i) {
       world.add(k);
       c.itemMesh = k;
       keysList.push(c);
+    } else if (c.item === 'boots' || c.item === 'snow') {
+      const pg = new THREE.Group();
+      if (c.item === 'boots') {
+        const lm = new THREE.MeshLambertMaterial({ color: 0x8a5a2a });
+        for (const sx of [-0.13, 0.13]) {
+          const sole = new THREE.Mesh(boxGeo, lm); sole.scale.set(0.18, 0.1, 0.34); sole.position.set(sx, 0, 0.04);
+          const shaft = new THREE.Mesh(boxGeo, lm); shaft.scale.set(0.16, 0.26, 0.16); shaft.position.set(sx, 0.16, -0.05);
+          pg.add(sole, shaft);
+        }
+        const wing = new THREE.Mesh(boxGeo, goldMat); wing.scale.set(0.5, 0.06, 0.06); wing.position.set(0, 0.2, -0.05);
+        pg.add(wing, makeGlow(0xffd36b, 1.2, 0.5));
+      } else {
+        const sn = new THREE.Mesh(new THREE.OctahedronGeometry(0.26), new THREE.MeshPhongMaterial({ color: 0x9fe8ff, emissive: 0x2a7aa8, shininess: 100 }));
+        sn.scale.set(1, 1, 0.5); pg.add(sn, makeGlow(0x8fe0ff, 1.4, 0.6));
+      }
+      pg.position.set(c.x, 0.55, c.y);
+      world.add(pg);
+      c.itemMesh = pg; c.isPower = true;
+      gems.push(c);
     } else if (c.item === 'relic') {
       const r = new THREE.Group();
       const base = new THREE.Mesh(boxGeo, chestWood); base.scale.set(0.74, 0.34, 0.5); base.position.y = 0.17;
@@ -613,12 +634,12 @@ function loadLevel(i) {
   roomRanges = [];
   rowRoom.forEach((r, y) => { if (r == null) return; const q = roomRanges[r] || (roomRanges[r] = { z0: y, z1: y }); q.z0 = Math.min(q.z0, y); q.z1 = Math.max(q.z1, y); });
   curRoom = roomOfRow(start.y) ?? 0; wallRoom = -1; clip.snap = true;
-  totalGems = gems.filter((c) => !c.isRelic).length;
+  totalGems = gems.filter((c) => !c.isRelic && !c.isPower).length;
   exitNeed = Math.max(5, Math.ceil(totalGems * 0.45));
   P.pos.set(start.x, 0, start.y);
   P.yaw = Math.PI;
   P.speed = 0; P.path = []; P.idx = 0; P.stepping = false; P.push = null; P.pending = null;
-  P.hearts = 3; P.keys = 0; P.gems = 0; P.relic = false; P.inv = 0; P.hits = 0; P.retries = 0;
+  P.hearts = 3; P.keys = 0; P.gems = 0; P.relic = false; P.inv = 0; P.hits = 0; P.retries = 0; P.boots = 0; P.snow = 0; P.freeze = 0;
   P.lastSafe = { x: start.x, y: start.y };
   P.respawn = { x: start.x, y: start.y };
   P.cur = cells[start.y][start.x];
@@ -921,7 +942,7 @@ function crumble(c) {
 
 function collect(c) {
   const m = c.itemMesh;
-  const color = c.item === 'gem' ? 0x6ff2ff : 0xffd25a;
+  const color = c.item === 'gem' ? 0x6ff2ff : c.item === 'snow' ? 0x9fe8ff : 0xffd25a;
   burst(c.x, 0.6, c.y, color, c.item === 'relic' ? 40 : c.item === 'gem' ? 16 : 22);
   if (c.item === 'relic') {
     m.userData.amber.visible = true;
@@ -930,6 +951,8 @@ function collect(c) {
   c.itemMesh = null;
   if (c.item === 'gem') { P.gems++; sfx('gem'); }
   else if (c.item === 'relic') { P.relic = true; sfx('secret'); toast('✦ Treasure chest opened! ✦', 2800); }
+  else if (c.item === 'boots') { P.boots = 14; sfx('secret'); toast('👟 Speed boots! Run faster for 14 seconds.', 2200); }
+  else if (c.item === 'snow') { P.snow++; sfx('key'); toast('❄ Snowflake! Tap ❄ to freeze the snakes.', 2600); }
   else if (c.item === 'key') { P.keys++; sfx('key'); toast('Key found!'); }
   c.item = null;
   if (c.isRelic) gems = gems.filter((g) => g !== c);
@@ -961,6 +984,7 @@ function sentOK(x, y) {
 
 function updateSentinels(dt) {
   for (const s of sentinels) {
+    if (P.freeze > 0) { s.g.animate(dt, 0); continue; }
     let mode = 'walk';
     if (s.wait > 0) { s.wait -= dt; mode = 'idle'; s.moving = false; }
     else {
@@ -1129,6 +1153,11 @@ function lightning(x1, y1, z1, x2, y2, z2) {
 
 function updatePlayer(dt) {
   P.inv = Math.max(0, P.inv - dt);
+  const hadBoots = P.boots > 0;
+  P.boots = Math.max(0, (P.boots || 0) - dt);
+  if (hadBoots !== P.boots > 0) $('#bootsIcon').classList.toggle('hidden', !(P.boots > 0));
+  else if (P.boots > 0 && $('#bootsIcon').classList.contains('hidden')) $('#bootsIcon').classList.remove('hidden');
+  P.freeze = Math.max(0, (P.freeze || 0) - dt);
   let moving = false;
 
   if (state === 'play' && P.path.length && P.idx < P.path.length) {
@@ -1138,7 +1167,7 @@ function updatePlayer(dt) {
       const dx = cx - P.pos.x, dz = cy - P.pos.z;
       const dist = Math.hypot(dx, dz);
       const last = P.idx === P.path.length - 1;
-      const vmax = P.push ? PUSH_SPEED : RUN_SPEED;
+      const vmax = (P.push ? PUSH_SPEED : RUN_SPEED) * (P.boots > 0 ? 1.55 : 1);
       let desired = vmax;
       if (last) desired = Math.max(1.2, vmax * Math.min(1, dist / 0.8));
       P.speed += (desired - P.speed) * Math.min(1, dt * 9);
@@ -1584,6 +1613,9 @@ function updateHUD() {
   if (exitObj) refreshExit();
   $('#keyCount').textContent = P.keys;
   $('#relicIcon').classList.toggle('hidden', !P.relic);
+  $('#snowBtn').classList.toggle('hidden', !(P.snow > 0));
+  $('#snowCount').textContent = P.snow > 1 ? P.snow : '';
+  $('#bootsIcon').classList.toggle('hidden', !(P.boots > 0));
 }
 
 const NODE_X = [18, 58, 82, 52, 22];
@@ -1649,6 +1681,8 @@ const TIPS = [
   ['~', '🪨', 'Cracked floor tiles fall once you step off. Go one way only!'],
   ['%', '🔨', 'Cracked walls hide secrets. Tap one to break through.'],
   ['R', '🧰', 'A treasure chest of amber gems waits in a secret room.'],
+  ['J', '👟', 'Speed boots make you run faster for a while.'],
+  ['N', '❄️', 'A snowflake freezes snakes. Collect it, then tap the ❄ button.'],
   ['S', '🐍', 'Snakes slither up and down the passages. Time your move to slip past.'],
   ['Z', '⚡', 'Step on glowing orbs to shock the guardian. Dodge its slam!'],
   ['C', '⚑', 'Blue flag beacons are CHECKPOINTS. Touch one to save your spot.'],
@@ -1681,6 +1715,11 @@ function startLevel(i, intro = true) {
   toast(`${WORLDS[L.world].name} · ${L.name}`, 1800);
 }
 
+$('#snowBtn').addEventListener('click', () => {
+  if (state !== 'play' || !(P.snow > 0)) return;
+  P.snow--; P.freeze = 7; sfx('checkpoint'); toast('❄ Snakes frozen for 7 seconds!', 1800);
+  updateHUD();
+});
 $('#startBtn').addEventListener('click', () => { if (state !== 'intro') return; sfx('tap'); show(null); $('#hud').classList.remove('hidden'); state = 'play'; toast(LEVELS[levelIndex].hint, 3800); });
 
 function toMenu() {

@@ -209,6 +209,13 @@ export function genMaze(o) {
     for (let k = 0; k < traps && k < cs.length; k++) setCell(cs[k][0], cs[k][1], 'T');
   }
 
+  /* power-ups: speed boots, and a snowflake when there are snakes about */
+  {
+    const cs = shuffle(open()).filter(([x, y]) => Math.hypot(x - startX, y - startY) > 2);
+    if (cs.length) setCell(cs[0][0], cs[0][1], 'J');
+    if (sentinels > 0 && cs.length > 1) setCell(cs[1][0], cs[1][1], 'N');
+  }
+
   /* undergrowth */
   for (const [x, y] of open()) if (rnd() < grass) g[y][x] = 'g';
 
