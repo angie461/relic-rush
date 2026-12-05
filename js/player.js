@@ -66,7 +66,7 @@ export function createExplorer() {
   root.add(shadow);
 
   let t = 0;
-  // speed: cells/second, mode: 'idle' | 'push' | 'cheer' | 'hurt'
+  // speed: cells/second, mode: 'idle' | 'push' | 'climb' | 'cheer' | 'hurt'
   function animate(dt, speed, mode) {
     t += dt;
     const run = Math.min(1, speed / 3);
@@ -82,6 +82,13 @@ export function createExplorer() {
     if (mode === 'push') {
       armL.rotation.x = armR.rotation.x = -1.35;
       torso.rotation.x = 0.35;
+    } else if (mode === 'climb') {
+      // hand over hand: arms reach up alternately, legs scramble, body hugs the wall
+      const c1 = Math.sin(ph * 0.8);
+      armL.rotation.x = -2.55 + c1 * 0.55;
+      armR.rotation.x = -2.55 - c1 * 0.55;
+      torso.rotation.x = 0.1;
+      model.position.y = Math.abs(c1) * 0.04;
     } else if (mode === 'cheer') {
       armL.rotation.x = armR.rotation.x = Math.PI + Math.sin(t * 14) * 0.25;
       model.position.y = Math.abs(Math.sin(t * 7)) * 0.18;

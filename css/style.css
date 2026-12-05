@@ -69,9 +69,9 @@ html, body {
 #hearts .empty { color: #4a3a3e; }
 .gem-icon {
   width: 14px; height: 18px; display: inline-block;
-  background: linear-gradient(135deg, #bff7ff, #25c7ee 55%, #0a7fa8);
-  clip-path: polygon(50% 0, 100% 35%, 50% 100%, 0 35%);
-  filter: drop-shadow(0 0 4px #37e6ff);
+  background: radial-gradient(circle at 35% 30%, #fff1c2, #ffa11f 55%, #b85a00);
+  border-radius: 50%; width: 15px; height: 15px;
+  filter: drop-shadow(0 0 4px #ffb347);
 }
 .key-icon { font-size: 16px; }
 .hud-btns { display: flex; gap: 8px; }

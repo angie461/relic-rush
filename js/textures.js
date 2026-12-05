@@ -247,3 +247,35 @@ export function crackWallTexture() {
   }
   return finish(c);
 }
+
+// The climbing surface: a wall thick with curling vines and leaves (drawn wrapped so tiles join up).
+export function vineWallTexture(seed = 9) {
+  const size = 256, c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'), r = rng(seed);
+  const bg = g.createLinearGradient(0, 0, size, size);
+  bg.addColorStop(0, '#2c6428'); bg.addColorStop(1, '#245620');
+  g.fillStyle = bg; g.fillRect(0, 0, size, size);
+  const drawAll = (fn) => { for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) { g.save(); g.translate(ox, oy); fn(); g.restore(); } };
+  // curling tendrils: dark outline under a lighter stem, with small leaves
+  for (let i = 0; i < 26; i++) {
+    const x0 = r() * size, y0 = r() * size, a0 = r() * 6.28, curl = (r() - 0.5) * 0.35, len = 30 + r() * 46;
+    const pts = []; let x = x0, y = y0, a = a0;
+    for (let k = 0; k < len / 3; k++) { x += Math.cos(a) * 3; y += Math.sin(a) * 3; a += curl; pts.push([x, y]); }
+    drawAll(() => {
+      for (const [col, lw] of [['#17401a', 5], ['#3f9a38', 2.6]]) {
+        g.strokeStyle = col; g.lineWidth = lw; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(x0, y0); for (const [px, py] of pts) g.lineTo(px, py); g.stroke();
+      }
+    });
+    const leafN = 2 + Math.floor(r() * 3);
+    for (let k = 0; k < leafN; k++) {
+      const [lx, ly] = pts[Math.floor(r() * pts.length)], la = r() * 6.28, big = 4 + r() * 4;
+      const col = r() > 0.5 ? '#58b648' : '#3f9a38';
+      drawAll(() => { g.fillStyle = '#17401a'; g.beginPath(); g.ellipse(lx, ly, big + 1.6, big * 0.55 + 1.6, la, 0, 7); g.fill();
+        g.fillStyle = col; g.beginPath(); g.ellipse(lx, ly, big, big * 0.55, la, 0, 7); g.fill(); });
+    }
+  }
+  // dark gaps between the vines so the wall reads as a wall
+  for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(0,0,0,${0.05 + r() * 0.08})`; g.beginPath(); g.arc(r() * size, r() * size, 3 + r() * 6, 0, 7); g.fill(); }
+  const t = finish(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}

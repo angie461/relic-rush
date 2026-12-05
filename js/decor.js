@@ -124,7 +124,7 @@ export function buildDecor({ world, cells, W, H, theme, wallH, makeTorch, rngSee
     const ox = nearWall ? nearWall[0] * 0.34 : 0, oz = nearWall ? nearWall[1] * 0.34 : 0;
     // everywhere: a little rubble and the odd urn in corners
     if (adjWalls >= 2 && r < 0.28) { urn(c.x + ox, c.y + oz); continue; }
-    if (adjWalls >= 1 && r < 0.12) { rubble(c.x + ox, c.y + oz); continue; }
+    if (adjWalls >= 1 && r < 0.2) { rubble(c.x + ox, c.y + oz); continue; }
 
     if (theme === 'jungle') {
       if (adjWalls >= 1 && r < 0.32) {

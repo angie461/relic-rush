@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.js';
-import { stoneTexture, crackWallTexture } from './textures.js';
+import { stoneTexture, crackWallTexture, vineWallTexture } from './textures.js';
 
 // Each world has its own look: stone colours, fog, light and particles.
 export const THEMES = {
@@ -9,7 +9,8 @@ export const THEMES = {
     hemiSky: 0xa6c99a, hemiGround: 0x3e4a2a, hemiI: 2.0,
     lantern: 0xffd08a, torch: 0xffa040, torchHalo: 0xff9a3c,
     wall: { base: '#b89a52', seed: 3, moss: false },
-    floor: { base: '#3f8a2e', seed: 9, mortar: '#2a5c1e' },
+    floor: { base: '#3f8a2e', seed: 9, mortar: '#2a5c1e', vine: true },   // a vine-covered wall to climb
+    climb: true,
     crumble: '#8a7a50',
     rockTint: 0xb89a52,
     motes: 0xc8ffb0, moteRise: 0.07, moteSize: 0.07,
@@ -47,7 +48,7 @@ export function themeMaterials(key) {
   const T = THEMES[key];
   const lit = T.wall.veins;
   const wallTex = stoneTexture({ mode: 'brick', ...T.wall });
-  const floorTex = stoneTexture({ mode: 'flag', ...T.floor });
+  const floorTex = T.floor.vine ? vineWallTexture(T.floor.seed) : stoneTexture({ mode: 'flag', ...T.floor });
   for (const t of [wallTex]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
   const crackTex = crackWallTexture(); crackTex.wrapS = crackTex.wrapT = THREE.RepeatWrapping;
   const m = {

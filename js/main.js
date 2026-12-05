@@ -96,11 +96,12 @@ const doorMat = new THREE.MeshLambertMaterial({ map: doorTex });
 const goldMat = new THREE.MeshPhongMaterial({ color: 0xf0b83a, emissive: 0x3a2506, shininess: 90 });
 const spikeMat = new THREE.MeshPhongMaterial({ color: 0xc9cfd6, shininess: 80 });
 const darkStone = new THREE.MeshLambertMaterial({ color: 0x4a4540 });
-const gemMats = [0x35e3ff, 0x5ff0c6, 0xb48cff].map((c) =>
-  new THREE.MeshPhongMaterial({ color: c, emissive: new THREE.Color(c).multiplyScalar(0.6), shininess: 120, flatShading: true }));
+// round "sunstones": amber orbs with a glassy highlight
+const gemMats = [0xffa11f, 0xff8f1a].map((c) =>
+  new THREE.MeshPhongMaterial({ color: c, emissive: new THREE.Color(c).multiplyScalar(0.55), specular: 0xffffff, shininess: 160 }));
 
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-const gemGeo = new THREE.OctahedronGeometry(0.27, 0);
+const gemGeo = new THREE.SphereGeometry(0.24, 18, 14);
 const coneGeo = new THREE.ConeGeometry(0.065, 0.5, 6);
 
 const glowTex = (() => {
@@ -253,7 +254,7 @@ function addPitBottom(c) {
 }
 
 function applyWall(rec) {
-  const h = WALL_H * rec.s;
+  const h = WALL_H * rec.s * (rec.r || 1);
   if (rec.mesh) { rec.mesh.scale.y = h; rec.mesh.position.y = h / 2; return; }
   dummy.position.set(rec.x, h / 2, rec.z);
   dummy.scale.set(1, h, 1);
@@ -346,7 +347,8 @@ function loadLevel(i) {
   for (let y = -MARGIN; y < H + MARGIN; y++) for (let x = -MARGIN; x < W + MARGIN; x++) {
     const inside = x >= 0 && y >= 0 && x < W && y < H;
     if (inside && cells[y][x].t !== 'wall') continue;
-    wallList.push({ x, z: y, s: 1, n: wallList.length, outer: !inside, torch: null, deco: null, mesh: null });
+    wallList.push({ x, z: y, s: 1, n: wallList.length, outer: !inside, torch: null, deco: null, mesh: null,
+      r: !inside || Math.random() > 0.28 ? 1 : 0.55 + Math.random() * 0.3 });   // ruins: some blocks have crumbled
   }
   wallMesh = new THREE.InstancedMesh(tallGeo(new THREE.BoxGeometry(1, 1, 1), UV_V), mats.wall, wallList.length);
   const rockCol = new THREE.Color(theme.rockTint);
@@ -403,7 +405,7 @@ function loadLevel(i) {
       const gm = gemMats[(c.x + c.y) % gemMats.length];
       const m = new THREE.Group();
       const body = new THREE.Mesh(gemGeo, gm);
-      body.scale.set(1, 1.5, 1);
+      body.scale.set(1, 1, 1);
       m.add(body, makeGlow(gm.color, 1.1, 0.55));
       m.position.set(c.x, 0.55, c.y);
       if (c.hidden) { m.visible = false; m.scale.setScalar(0.01); }
@@ -1335,6 +1337,7 @@ function updatePlayer(dt) {
   let mode = 'idle';
   if (P.push) mode = 'push';
   if (state === 'won') mode = 'cheer';
+  else if (moving && !P.push && theme.climb) mode = 'climb';
   explorer.animate(dt, moving ? P.speed : 0, mode);
   const stepN = Math.floor((explorer.root.userData.phase || 0) / Math.PI);
   if (moving && stepN !== lastStepN && P.speed > 1) sfx('step');

@@ -11,7 +11,7 @@
 // Stages are generated (js/gen.js) from a seed, so they are big winding mazes;
 // boss stages put an arena on top. Check them with: node scripts/validate-levels.mjs
 // ---------------------------------------------------------------------------
-import { genMaze } from './gen.js';
+import { genMaze, genClimb } from './gen.js';
 
 const M = {
   // Boss arenas: three power orbs (Z) hurt the guardian (M). The exit (X) stays sealed until it falls.
@@ -56,21 +56,21 @@ const M = {
 
 // A stage's difficulty grows with its number (1-4) and the world (0-2).
 function stage(w, s) {
-  return genMaze({
+  const tiers = 3 + (s >= 3 ? 1 : 0) + (s >= 4 ? 1 : 0);
+  return genClimb({
     seed: 4100 + w * 97 + s * 13,
-    nh: 12 + s * 2 + w * 2,
-    extraRooms: 3 + w + (s > 2 ? 1 : 0),
+    tiers,
+    rocks: 3 + s,
     keys: s >= 2 ? 1 + (w >= 1 && s >= 3 ? 1 : 0) : 0,
-    pits: 1 + (s >= 3 ? 1 : 0) + (w >= 1 && s >= 4 ? 1 : 0),
-    spikes: s >= 2 ? s - 1 + w : 0,
+    spikes: s >= 2 ? Math.min(tiers - 2, s - 1 + w) : 0,
     sentinels: w + (s >= 3 ? 1 : 0),
     cracks: s >= 2 ? 1 + (s >= 3 ? 1 : 0) : 0,   // cracked walls appear from stage 2
     hammer: w === 0 && s === 3,                    // ...but the hammer is only found in the jungle's stage 3
     cps: 2 + (s >= 3 ? 1 : 0),
-    grass: 0.26 + w * 0.02,
+    gardens: 2 + (s >= 3 ? 1 : 0),
     traps: 2 + w + s,
     fires: s >= 2 ? Math.min(5, s + w) : 1,
-    gardens: 2 + (s >= 3 ? 1 : 0),
+    shrubs: 0.2 + w * 0.02,
   });
 }
 function bossStage(w, arena) {
@@ -116,5 +116,5 @@ export const WORLDS = [
 export const LEVELS = [];
 WORLDS.forEach((w, wi) => w.stages.forEach((s, si) => {
   const n = LEVELS.length;   // the hammer is found in the 3rd stage of the first world and kept from then on
-  LEVELS.push({ ...s, world: wi, theme: w.theme, stageNo: si + 1, id: `${w.id}-${si + 1}`, hammerMode: n < 2 ? 'none' : n === 2 ? 'find' : 'owned' });
+  LEVELS.push({ ...s, world: wi, theme: w.theme, stageNo: si + 1, id: `${w.id}-${si + 1}`, hammerMode: n < 2 ? 'none' : n === 2 ? 'find' : 'owned', climb: !s.boss });
 }));

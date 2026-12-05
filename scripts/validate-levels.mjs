@@ -6,7 +6,9 @@ import { LEVELS } from '../js/levels.js';
 
 const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-function solve(map, hammerOwned = false) {
+// climb: open-field stages. Rocks are treated as walls: if every gem is reachable without moving a single
+// rock, the stage is solvable and pushing rocks only ever makes it easier.
+function solve(map, hammerOwned = false, climb = false) {
   const H = map.length, W = map[0].length;
   const cells = [];
   const idx = { door: {}, crack: {}, crumble: {}, fill: {}, dgem: {} };
@@ -35,7 +37,7 @@ function solve(map, hammerOwned = false) {
       if (ch === 'K') { keyAt[k] = nk++; }
       if (ch === 'Z') { zAt[k] = nz++; }
       if (ch === '@') start = [x, y];
-      if (ch === 'B') blocks.push(k);
+      if (ch === 'B') { if (climb) t = 'wall'; else blocks.push(k); }
       cells[y][x] = { t };
     }
   }
@@ -120,7 +122,7 @@ LEVELS.forEach((L, i) => {
   if (only && only !== i + 1) return;
   const w = L.map[0].length;
   const ragged = L.map.filter((r) => r.length !== w).length;
-  const r = solve(L.map, L.hammerMode === 'owned');
+  const r = solve(L.map, L.hammerMode === 'owned', L.climb);
   const ok = !ragged && !r.error && r.solvable && r.dgemsOk && r.missing.length === 0;
   if (!ok) bad++;
   const label = `${ok ? 'OK ' : 'BAD'} ${String(i + 1).padStart(2)} ${L.id.padEnd(9)} "${L.name}"`;

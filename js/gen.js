@@ -267,3 +267,162 @@ export function genMaze(o) {
 
   return g.map((r) => r.join(''));
 }
+
+/* ====================================================================== */
+/*  Climbing wall: a tall vine-covered wall cut into tiers.                */
+/*  Each tier is an open field (rocks, shrubs, gems, fire, snakes) and the */
+/*  tiers are divided by thick ruined ledges you pass through gaps in.     */
+/*  Every tier stays connected (rocks never touch each other or face a    */
+/*  gap), so stages are solvable by construction; the validator re-checks. */
+/* ====================================================================== */
+export function genClimb(o) {
+  const { seed, tiers = 4, th = 5, keys = 0, spikes = 0, sentinels = 0, cracks = 0, hammer = false, fires = 0,
+    gardens = 1, traps = 0, cps = 2, rocks = 5, shrubs = 0.2, gems = 0.17, exitOpen = false } = o;
+  const rnd = rngMaker(seed);
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const W = 11, LED = 3;
+  const H = 2 + tiers * th + (tiers - 1) * LED;
+  const g = Array.from({ length: H }, () => Array(W).fill('#'));
+  const used = new Set();
+  const key = (x, y) => y * W + x;
+  const setCell = (x, y, ch) => { g[y][x] = ch; used.add(key(x, y)); };
+
+  /* tiers (0 = top, next to the exit) and the ledges between them */
+  const tierRows = [];
+  let y = 1;
+  for (let t = 0; t < tiers; t++) {
+    tierRows.push([y, y + th - 1]);
+    for (let r = y; r < y + th; r++) for (let x = 1; x < W - 1; x++) g[r][x] = '.';
+    y += th;
+    if (t < tiers - 1) y += LED;
+  }
+  const ledges = [];   // ledge t sits between tier t (above) and tier t+1 (below)
+  for (let t = 0; t < tiers - 1; t++) {
+    const ly = tierRows[t][1] + 1;
+    const gapsN = rnd() < 0.45 ? 2 : 1;
+    const gx = [1 + Math.floor(rnd() * (W - 2))];
+    if (gapsN === 2) { let x2 = 1 + Math.floor(rnd() * (W - 2)); for (let k = 0; k < 20 && Math.abs(x2 - gx[0]) < 4; k++) x2 = 1 + Math.floor(rnd() * (W - 2)); if (Math.abs(x2 - gx[0]) >= 4) gx.push(x2); }
+    for (const x of gx) for (let r = 0; r < LED; r++) g[ly + r][x] = '.';
+    ledges.push({ t, ly, gx });
+  }
+  const free = (x, yy) => g[yy][x] === '.' && !used.has(key(x, yy));
+  const tierCells = (t, pred = () => true) => { const out = []; const [a, b] = tierRows[t]; for (let yy = a; yy <= b; yy++) for (let x = 1; x < W - 1; x++) if (free(x, yy) && pred(x, yy)) out.push([x, yy]); return out; };
+
+  /* start (bottom tier) and exit (top wall) */
+  const startX = 3 + Math.floor(rnd() * 5), startY = tierRows[tiers - 1][1];
+  setCell(startX, startY, '@');
+  const exitX = 3 + Math.floor(rnd() * 5);
+  used.add(key(exitX, 1)); used.add(key(exitX, 2));
+  g[0][exitX] = exitOpen ? '.' : 'X';
+  const gapFacing = new Set();   // cells right above / below a gap: never block them
+  for (const L of ledges) for (const x of L.gx) for (let dx = -1; dx <= 1; dx++) { gapFacing.add(key(x + dx, L.ly - 1)); gapFacing.add(key(x + dx, L.ly + LED)); }
+
+  /* locked doors (one gap only) with their key in the tier below */
+  const order = shuffle(ledges.map((L, i) => i));
+  let placedKeys = 0;
+  for (const i of order) {
+    if (placedKeys >= keys) break;
+    const L = ledges[i];
+    if (L.gx.length > 1) { L.gx.length = 1; for (let r = 0; r < LED; r++) for (let x = 1; x < W - 1; x++) if (x !== L.gx[0]) g[L.ly + r][x] = '#'; }
+    const kc = tierCells(L.t + 1, (x, yy) => !gapFacing.has(key(x, yy)) && Math.hypot(x - startX, yy - startY) > 2);
+    if (!kc.length) continue;
+    L.door = true;
+    setCell(L.gx[0], L.ly + 1, 'L');
+    const [kx, ky] = pick(kc); setCell(kx, ky, 'K'); placedKeys++;
+  }
+  /* spike gates */
+  let placedSpikes = 0;
+  for (const i of shuffle(ledges.map((L, k) => k))) {
+    if (placedSpikes >= spikes) break;
+    const L = ledges[i]; if (L.door) continue;
+    for (const x of L.gx) setCell(x, L.ly + 1, '^');
+    placedSpikes++;
+  }
+  /* secret closets inside a ledge: a chest behind a cracked wall facing the tier below */
+  let placedCracks = 0;
+  for (const i of shuffle(ledges.map((L, k) => k))) {
+    if (placedCracks >= cracks) break;
+    const L = ledges[i];
+    const xs = shuffle([...Array(W - 4)].map((_, k) => k + 2)).filter((x) => L.gx.every((gxx) => Math.abs(gxx - x) > 1));
+    if (!xs.length) continue;
+    const px = xs[0];
+    setCell(px, L.ly + 1, 'R'); setCell(px, L.ly + 2, '%'); placedCracks++;
+    for (let dx = -1; dx <= 1; dx++) gapFacing.add(key(px + dx, L.ly + LED));   // keep the way to the crack clear
+  }
+  /* the hidden hammer: buried under leaves in a far corner of an upper tier */
+  if (hammer) {
+    const t = Math.min(1, tiers - 2);
+    const cs = tierCells(t).filter(([x, yy]) => x <= 2 || x >= W - 3).sort((a, b) => Math.hypot(b[0] - exitX, b[1]) - Math.hypot(a[0] - exitX, a[1]));
+    if (cs.length) setCell(cs[0][0], cs[0][1], 'H');
+  }
+  /* fire jets set in the side walls, breathing across 3 tiles of a tier */
+  {
+    const cand = [];
+    for (let t = 0; t < tiers - 1; t++) {
+      const [a, b] = tierRows[t];
+      for (let yy = a; yy <= b; yy++) for (const [wx, dx] of [[0, 1], [W - 1, -1]]) {
+        if ([1, 2, 3].every((k) => free(wx + dx * k, yy) && !gapFacing.has(key(wx + dx * k, yy)))) cand.push([wx, yy, dx]);
+      }
+    }
+    const placed = [];
+    for (const [wx, yy, dx] of shuffle(cand)) {
+      if (placed.length >= fires) break;
+      if (placed.some(([px, py]) => Math.hypot(px - wx, py - yy) < 4)) continue;
+      g[yy][wx] = 'F';
+      for (let k = 1; k <= 3; k++) used.add(key(wx + dx * k, yy));
+      placed.push([wx, yy]);
+    }
+  }
+  /* round carved rocks: never next to each other, never in front of a gap */
+  const rockAt = new Set();
+  for (let t = 0; t < tiers; t++) {
+    const cs = shuffle(tierCells(t, (x, yy) => !gapFacing.has(key(x, yy)) && Math.hypot(x - startX, yy - startY) > 2 && Math.hypot(x - exitX, yy - 1) > 1.5));
+    let n = 0;
+    for (const [x, yy] of cs) {
+      if (n >= rocks) break;
+      let near = false;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (rockAt.has(key(x + dx, yy + dy))) near = true;
+      if (near) continue;
+      rockAt.add(key(x, yy)); setCell(x, yy, 'B'); n++;
+    }
+  }
+  /* gem gardens: patches of dense shrubs with diamonds inside */
+  for (const t of shuffle([...Array(tiers).keys()].filter((k) => k < tiers - 1)).slice(0, gardens)) {
+    const [a, b] = tierRows[t];
+    const gw = 4 + Math.floor(rnd() * 3), gh = Math.min(3, th - 1);
+    const gx0 = 1 + Math.floor(rnd() * (W - 2 - gw)), gy0 = a + Math.floor(rnd() * (b - a + 2 - gh));
+    for (let yy = gy0; yy < gy0 + gh; yy++) for (let x = gx0; x < gx0 + gw; x++) {
+      if (!free(x, yy) || gapFacing.has(key(x, yy))) continue;
+      const r = rnd();
+      if (r < 0.42) setCell(x, yy, 'q'); else if (r < 0.9) g[yy][x] = 'g';
+    }
+  }
+  /* snakes sweep the open tiers */
+  let placedSn = 0;
+  for (const t of shuffle([...Array(tiers - 1).keys()])) {
+    if (placedSn >= sentinels) break;
+    const cs = tierCells(t, (x, yy) => (x + yy) % 2 === 0 && !gapFacing.has(key(x, yy)));
+    if (!cs.length) continue;
+    const [x, yy] = pick(cs); setCell(x, yy, 'S'); placedSn++;
+  }
+  /* checkpoints just above the gaps */
+  for (let k = 0; k < Math.min(cps, ledges.length); k++) {
+    const L = ledges[ledges.length - 1 - k];
+    const x = L.gx[0], yy = L.ly - 1;
+    if (free(x, yy)) setCell(x, yy, 'C');
+  }
+  /* falling-stone traps */
+  {
+    const cs = shuffle(tierCells(-1 + tiers, () => true).concat(...[...Array(tiers - 1).keys()].map((t) => tierCells(t))))
+      .filter(([x, yy]) => Math.hypot(x - startX, yy - startY) > 3 && !gapFacing.has(key(x, yy)));
+    for (let k = 0; k < traps && k < cs.length; k++) setCell(cs[k][0], cs[k][1], 'T');
+  }
+  /* diamonds scattered over the open ground (a few hidden), then undergrowth */
+  for (let t = 0; t < tiers; t++) for (const [x, yy] of tierCells(t)) {
+    if (rnd() < gems) setCell(x, yy, rnd() < 0.25 ? 'h' : 'D');
+  }
+  for (let t = 0; t < tiers; t++) for (const [x, yy] of tierCells(t)) if (rnd() < shrubs) g[yy][x] = 'g';
+
+  return g.map((r) => r.join(''));
+}
