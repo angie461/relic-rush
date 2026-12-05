@@ -4,6 +4,7 @@ import { THEMES, themeMaterials } from './themes.js';
 import { buildDecor } from './decor.js';
 import { createExplorer } from './player.js';
 import { createGolem } from './boss.js';
+import { createSnake } from './snake.js';
 import { sfx, initAudio, setMuted, isMuted } from './audio.js';
 
 /* ------------------------------------------------------------------ */
@@ -589,7 +590,7 @@ function loadLevel(i) {
   // Sentinels and boss
   for (const [kind, c] of specials) {
     if (kind === 'sentinel') {
-      const g = createGolem({ body: theme.golem.body, glow: 0xff5a3a, scale: 0.55 });
+      const g = createSnake({ scale: 1.5 });
       g.root.position.set(c.x, 0, c.y);
       world.add(g.root);
       const horiz = !isWall(c.x + 1, c.y) || !isWall(c.x - 1, c.y);
@@ -617,7 +618,7 @@ function loadLevel(i) {
   P.pos.set(start.x, 0, start.y);
   P.yaw = Math.PI;
   P.speed = 0; P.path = []; P.idx = 0; P.stepping = false; P.push = null; P.pending = null;
-  P.hearts = 3; P.keys = 0; P.gems = 0; P.relic = false; P.inv = 0;
+  P.hearts = 3; P.keys = 0; P.gems = 0; P.relic = false; P.inv = 0; P.hits = 0; P.retries = 0;
   P.lastSafe = { x: start.x, y: start.y };
   P.respawn = { x: start.x, y: start.y };
   P.cur = cells[start.y][start.x];
@@ -913,7 +914,7 @@ function collect(c) {
   } else world.remove(m);
   c.itemMesh = null;
   if (c.item === 'gem') { P.gems++; sfx('gem'); }
-  else if (c.item === 'relic') { P.relic = true; sfx('secret'); toast('✦ Secret relic found! ✦', 2800); }
+  else if (c.item === 'relic') { P.relic = true; sfx('secret'); toast('✦ Treasure chest opened! ✦', 2800); }
   else if (c.item === 'key') { P.keys++; sfx('key'); toast('Key found!'); }
   c.item = null;
   if (c.isRelic) gems = gems.filter((g) => g !== c);
@@ -963,7 +964,7 @@ function updateSentinels(dt) {
     }
     s.g.root.position.set(s.x, 0, s.z);
     s.g.root.rotation.y = s.yaw;
-    s.g.animate(dt, mode === 'walk' ? 1.7 : 0, 'walk');
+    s.g.animate(dt, mode === 'walk' ? 1.7 : 0);
     if (state === 'play' && P.inv <= 0 && Math.hypot(P.pos.x - s.x, P.pos.z - s.z) < 0.7) hurt('sentinel');
   }
 }
@@ -1173,7 +1174,7 @@ function updatePlayer(dt) {
 }
 
 function hurt(kind) {
-  P.hearts--;
+  P.hearts--; P.hits = (P.hits || 0) + 1;
   P.inv = 1.8;
   sfx('hurt');
   cam.shake = Math.max(cam.shake, 0.25);
@@ -1191,7 +1192,7 @@ function hurt(kind) {
   P.pos.set(tgt.x, 0, tgt.y);
   P.cur = cells[tgt.y][tgt.x];
   if (kind === 'boss' && boss && !boss.dead) resetBoss(1.5);
-  toast(kind === 'rock' ? 'A stone fell on you! Keep moving.' : kind === 'spike' ? 'Ouch! Watch the spikes.' : kind === 'sentinel' ? 'A sentinel struck you!' : 'The guardian hit you!');
+  toast(kind === 'rock' ? 'A stone fell on you! Keep moving.' : kind === 'spike' ? 'Ouch! Watch the spikes.' : kind === 'sentinel' ? 'A snake bit you!' : 'The guardian hit you!');
 }
 
 function resetBoss(stun) {
@@ -1201,6 +1202,7 @@ function resetBoss(stun) {
 }
 
 function continueRun() {
+  P.retries = (P.retries || 0) + 1;
   P.hearts = 3; P.inv = 2.5; P.speed = 0; P.push = null;
   stopPath();
   P.pos.set(P.respawn.x, 0, P.respawn.y);
@@ -1227,10 +1229,14 @@ function win() {
   setTimeout(() => {
     $('#stars').innerHTML = [0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}">★</span>`).join('');
     const lastLevel = levelIndex + 1 >= LEVELS.length;
-    let line = `Diamonds ${P.gems} / ${totalGems}`;
-    if (relicTotal) line += P.relic ? ' · Secret relic ✦' : ' · A secret remains hidden…';
-    if (lastLevel) line += ' · Every temple conquered!';
-    $('#summary').textContent = line;
+    const rows = [
+      ['💎', 'Diamonds', `${P.gems}/${totalGems}`, P.gems >= totalGems],
+      ['🔴', 'Red diamonds', `${P.relic ? relicTotal : 0}/${relicTotal}`, !relicTotal || P.relic],
+      ['⚔️', 'Hits', `${P.hits || 0}`, !P.hits],
+      ['↩️', 'Retries', `${P.retries || 0}`, !P.retries],
+    ];
+    $('#tally').innerHTML = rows.map(([i, n, v, ok], k) => `<div class="trow" style="animation-delay:${k * 0.25}s"><span>${i}</span><b>${n}</b><em>${v}</em><u class="${ok ? 'perfect' : ''}">${ok ? 'PERFECT' : ''}</u></div>`).join('');
+    $('#summary').textContent = lastLevel ? 'Every temple conquered!' : '';
     $('#nextBtn').style.display = lastLevel ? 'none' : '';
     show('#complete');
   }, 1500);
@@ -1628,7 +1634,7 @@ const TIPS = [
   ['~', '🪨', 'Cracked floor tiles fall once you step off. Go one way only!'],
   ['%', '🔨', 'Cracked walls hide secrets. Tap one to break through.'],
   ['R', '🧰', 'A treasure chest of amber gems waits in a secret room.'],
-  ['S', '🗿', 'Stone sentinels patrol the halls. Do not touch them.'],
+  ['S', '🐍', 'Snakes slither up and down the passages. Time your move to slip past.'],
   ['Z', '⚡', 'Step on glowing orbs to shock the guardian. Dodge its slam!'],
   ['C', '⚑', 'Blue flag beacons are CHECKPOINTS. Touch one to save your spot.'],
 ];
