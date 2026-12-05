@@ -75,6 +75,7 @@ export function createExplorer() {
     const swing = Math.sin(ph) * 0.95 * run;
     legL.rotation.x = swing;
     legR.rotation.x = -swing;
+    if (mode !== 'climb') { armL.rotation.z = armR.rotation.z = legL.rotation.z = legR.rotation.z = 0; }
     const breath = Math.sin(t * 2) * 0.02;
     model.position.y = Math.abs(Math.sin(ph)) * 0.06 * run + breath * (1 - run);
     torso.rotation.x = 0.12 * run;
@@ -85,10 +86,13 @@ export function createExplorer() {
     } else if (mode === 'climb') {
       // hand over hand: arms reach up alternately, legs scramble, body hugs the wall
       const c1 = Math.sin(ph * 0.8);
-      armL.rotation.x = -2.55 + c1 * 0.55;
-      armR.rotation.x = -2.55 - c1 * 0.55;
-      torso.rotation.x = 0.1;
-      model.position.y = Math.abs(c1) * 0.04;
+      const sway = Math.sin(t * 1.6) * 0.06 * (1 - run);      // gentle sway while hanging still
+      armL.rotation.x = -2.6 + c1 * 0.5 * run + sway; armR.rotation.x = -2.6 - c1 * 0.5 * run - sway;
+      armL.rotation.z = 0.35 + c1 * 0.25 * run; armR.rotation.z = -0.35 + c1 * 0.25 * run;   // reach out to the sides
+      legL.rotation.x = 0.5 * Math.max(0, c1) * run; legR.rotation.x = 0.5 * Math.max(0, -c1) * run;   // knees lift
+      legL.rotation.z = 0.18 - c1 * 0.3 * run; legR.rotation.z = -0.18 - c1 * 0.3 * run;
+      torso.rotation.x = 0;
+      model.position.y = 0;
     } else if (mode === 'cheer') {
       armL.rotation.x = armR.rotation.x = Math.PI + Math.sin(t * 14) * 0.25;
       model.position.y = Math.abs(Math.sin(t * 7)) * 0.18;
@@ -100,5 +104,6 @@ export function createExplorer() {
     tail.rotation.z = Math.sin(ph) * 0.25 * run;
   }
 
-  return { root, animate };
+  const setClimb = (on) => { shadow.visible = !on; };
+  return { root, animate, setClimb };
 }

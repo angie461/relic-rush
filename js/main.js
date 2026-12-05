@@ -49,6 +49,7 @@ const torchLights = [0, 1, 2].map(() => {
 /* ---- shared assets ---- */
 let mats = themeMaterials('jungle');
 let theme = THEMES.jungle;
+let climbLevel = false;   // open climbing-wall stages (not boss arenas)
 const blockTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
@@ -278,6 +279,7 @@ function loadLevel(i) {
   clearWorld();
   levelIndex = i;
   const L = LEVELS[i];
+  climbLevel = !!L.climb;
   applyTheme(L.theme);
   H = L.map.length;
   W = Math.max(...L.map.map((r) => r.length));
@@ -1337,13 +1339,23 @@ function updatePlayer(dt) {
   let mode = 'idle';
   if (P.push) mode = 'push';
   if (state === 'won') mode = 'cheer';
-  else if (moving && !P.push && theme.climb) mode = 'climb';
+  else if (climbLevel && !P.push) mode = 'climb';
   explorer.animate(dt, moving ? P.speed : 0, mode);
   const stepN = Math.floor((explorer.root.userData.phase || 0) / Math.PI);
   if (moving && stepN !== lastStepN && P.speed > 1) sfx('step');
   lastStepN = stepN;
-  explorer.root.position.set(P.pos.x, 0, P.pos.z);
-  explorer.root.rotation.y = P.yaw;
+  if (climbLevel && state !== 'won') {
+    // hang on the wall facing the viewer: head up the screen, leaning into the direction of travel
+    const leanT = moving && P.dir ? -P.dir.x * 0.3 : 0;
+    P.lean = (P.lean || 0) + (leanT - (P.lean || 0)) * Math.min(1, dt * 8);
+    explorer.root.position.set(P.pos.x, 0.32, P.pos.z + 0.42);
+    explorer.root.rotation.set(-Math.PI / 2, 0, P.lean);
+    explorer.setClimb(true);
+  } else {
+    explorer.root.position.set(P.pos.x, 0, P.pos.z);
+    explorer.root.rotation.set(0, P.yaw, 0);
+    explorer.setClimb(false);
+  }
   if (P.inv > 0 && state === 'play') explorer.root.visible = Math.floor(P.inv * 14) % 2 === 0;
   else explorer.root.visible = true;
 }
@@ -1531,7 +1543,8 @@ function updateCamera(dt) {
   const th = 1.22;
   const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const tanH = tanV * camera.aspect;
-  const want = Math.max((8 / 2) / tanH, 6.5 / tanV);
+  const fullW = climbLevel ? W + 0.2 : 8;   // climbing walls fill the screen edge to edge
+  const want = Math.max((fullW / 2) / tanH, 6.5 / tanV);
   const snap = clip.snap;
   cam.curDist += (want - cam.curDist) * (snap ? 1 : 1 - Math.exp(-dt * 4));
   const d = cam.curDist;
@@ -1542,8 +1555,12 @@ function updateCamera(dt) {
   const lk = snap ? 1 : 1 - Math.exp(-dt * 2.5);
   cam.la.x += ((P.dir ? P.dir.x : 0) * laT - cam.la.x) * lk;
   cam.la.z += ((P.dir ? P.dir.z : 0) * laT - cam.la.z) * lk;
-  const fx = W <= 9.5 ? (W - 1) / 2 : Math.max(halfW, Math.min(W - 1 - halfW, P.pos.x + cam.la.x));
-  const fz = Math.max(4, Math.min(H - 3.2, P.pos.z - 0.6 + cam.la.z));
+  const fx = (W <= 9.5 || climbLevel) ? (W - 1) / 2 : Math.max(halfW, Math.min(W - 1 - halfW, P.pos.x + cam.la.x));
+  let fz = Math.max(4, Math.min(H - 3.2, P.pos.z - 0.6 + cam.la.z));
+  if (climbLevel) {   // never scroll past the top or bottom of the wall: the playfield fills the screen
+    const vz = (cam.curDist * tanV / Math.sin(th)) * 0.95, lo = vz - 0.5, hi = H - 0.5 - vz;
+    fz = lo > hi ? (H - 1) / 2 : Math.max(lo, Math.min(hi, P.pos.z - 0.4 + cam.la.z));
+  }
   const k = snap ? 1 : 1 - Math.exp(-dt * 4.2);
   cam.focus.x += (fx - cam.focus.x) * k;
   cam.focus.z += (fz - cam.focus.z) * k;
@@ -1892,6 +1909,15 @@ $('#playBtn').addEventListener('click', () => {
 });
 $('#backTitle').addEventListener('click', () => { state = 'title'; show('#title'); });
 $('#pauseBtn').addEventListener('click', pause);
+$('#fsBtn').addEventListener('click', () => {
+  const el = document.documentElement;
+  try {
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    const r = (el.requestFullscreen || el.webkitRequestFullscreen);
+    if (!r) throw new Error('none');
+    const res = r.call(el); if (res && res.catch) res.catch(() => toast('Full screen is blocked here. Open the page in your browser, or add it to your home screen.', 3200));
+  } catch (e) { toast('Full screen is blocked here. Open the page in your browser, or add it to your home screen.', 3200); }
+});
 $('#restartHud').addEventListener('click', () => { if (state === 'play') { sfx('tap'); startLevel(levelIndex, false); } });
 $('#resumeBtn').addEventListener('click', () => { state = 'play'; show(null); });
 $('#restartBtn').addEventListener('click', () => startLevel(levelIndex, false));
