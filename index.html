@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#07060a">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <title>Relic Rush</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="flash"></div>
+
+  <!-- In-game HUD -->
+  <div id="vignette"></div>
+  <div id="hud" class="hidden">
+    <div class="hud-chip">
+      <span id="hearts"></span>
+      <span class="gem-icon"></span><b id="gemCount">0/0</b>
+      <span class="key-icon">🗝️</span><b id="keyCount">0</b>
+      <span id="relicIcon" class="hidden">✦</span>
+    </div>
+    <div class="hud-btns">
+      <button id="restartHud" class="round" aria-label="Restart stage">↻</button>
+      <button id="pauseBtn" class="round" aria-label="Pause">❚❚</button>
+    </div>
+  </div>
+  <div id="bossBar" class="hidden"><div id="bossName"></div><div id="bossPips"></div></div>
+  <div id="toast"></div>
+
+  <!-- Title -->
+  <section id="title" class="screen">
+    <div class="logo">
+      <div class="logo-small">TEMPLE ADVENTURE</div>
+      <h1>RELIC<br>RUSH</h1>
+    </div>
+    <button id="playBtn" class="btn big">Tap to Play</button>
+    <p class="fine">Tap to walk · Tap anywhere on the floor</p>
+  </section>
+
+  <!-- World map -->
+  <section id="map" class="screen hidden">
+    <div class="map-head"><button id="backTitle" class="round" aria-label="Back">‹</button><h2>World Map</h2><span></span></div>
+    <div id="mapList"></div>
+  </section>
+
+  <!-- Stage intro -->
+  <section id="intro" class="screen dim hidden">
+    <div id="introWorld" class="small-title"></div>
+    <h2 id="introName"></h2>
+    <ul id="introTips"></ul>
+    <p id="introHint" class="fine"></p>
+    <button id="startBtn" class="btn big">Begin</button>
+  </section>
+
+  <!-- Pause -->
+  <section id="pause" class="screen dim hidden">
+    <h2>Paused</h2>
+    <button id="resumeBtn" class="btn">Resume</button>
+    <button id="restartBtn" class="btn ghost">Restart Stage</button>
+    <button id="soundBtn" class="btn ghost">Sound: On</button>
+    <button id="menuBtn" class="btn ghost">World Map</button>
+  </section>
+
+  <!-- Level complete -->
+  <section id="complete" class="screen dim hidden">
+    <div class="small-title">RELIC RECOVERED</div>
+    <div id="stars" class="stars"></div>
+    <p id="summary"></p>
+    <button id="nextBtn" class="btn">Next Stage</button>
+    <button id="replayBtn" class="btn ghost">Replay</button>
+    <button id="menuBtn2" class="btn ghost">World Map</button>
+  </section>
+
+  <!-- Game over -->
+  <section id="dead" class="screen dim hidden">
+    <h2>The temple claims you…</h2>
+    <button id="continueBtn" class="btn">Continue from Checkpoint</button>
+    <button id="retryBtn" class="btn ghost">Restart Stage</button>
+    <button id="menuBtn3" class="btn ghost">World Map</button>
+  </section>
+
+  <div id="rotate" class="hidden"><div>⟳<br>Please rotate your phone<br>to portrait</div></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

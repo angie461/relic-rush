@@ -1,0 +1,8 @@
+{
+  "appId": "com.yourname.relicrush",
+  "appName": "Relic Rush",
+  "webDir": "www",
+  "backgroundColor": "#07060a",
+  "ios": { "contentInset": "never" },
+  "android": { "backgroundColor": "#07060a" }
+}
