@@ -20,7 +20,7 @@ function rngMaker(seed) {
 
 export function genMaze(o) {
   const { seed, nw = 5, nh, extraRooms = 3, keys = 0, pits = 1, spikes = 0, sentinels = 0, cracks = 1,
-    cps = 2, grass = 0.3, exitOpen = false, traps = 0, fires = 0, gardens = 0 } = o;
+    cps = 2, grass = 0.3, exitOpen = false, traps = 0, fires = 0, gardens = 0, hammer = false } = o;
   const rnd = rngMaker(seed);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
@@ -172,7 +172,7 @@ export function genMaze(o) {
 
   /* the hidden hammer: cracked walls stay solid until it is found. It is buried under leaves
      in the dead end farthest from the start, so only a thorough explorer stumbles onto it. */
-  if (cracks > 0) {
+  if (hammer) {
     let best = -1, bd = -1;
     leaves.forEach((leaf, k) => {
       const [lx, ly] = cellOf(leaf);

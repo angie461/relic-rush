@@ -669,7 +669,7 @@ function loadLevel(i) {
   P.pos.set(start.x, 0, start.y);
   P.yaw = Math.PI;
   P.speed = 0; P.path = []; P.idx = 0; P.stepping = false; P.push = null; P.pending = null;
-  P.hearts = 3; P.keys = 0; P.gems = 0; P.relic = false; P.inv = 0; P.hits = 0; P.retries = 0; P.boots = 0; P.snow = 0; P.freeze = 0; P.hammer = false;
+  P.hearts = 3; P.keys = 0; P.gems = 0; P.relic = false; P.inv = 0; P.hits = 0; P.retries = 0; P.boots = 0; P.snow = 0; P.freeze = 0; P.hammer = !!save.hammer || L.hammerMode === 'owned';
   P.lastSafe = { x: start.x, y: start.y };
   P.respawn = { x: start.x, y: start.y };
   P.cur = cells[start.y][start.x];
@@ -1064,7 +1064,7 @@ function collect(c) {
   else if (c.item === 'relic') { P.relic = true; sfx('secret'); toast('✦ Treasure chest opened! ✦', 2800); }
   else if (c.item === 'boots') { P.boots = 14; sfx('secret'); toast('👟 Speed boots! Run faster for 14 seconds.', 2200); }
   else if (c.item === 'snow') { P.snow++; sfx('key'); toast('❄ Snowflake! Tap ❄ to freeze the snakes.', 2600); }
-  else if (c.item === 'hammer') { P.hammer = true; sfx('secret'); burst(c.x, 0.6, c.y, 0xffd25a, 30); toast('🔨 A hidden hammer! Tap a cracked wall to smash it.', 3600); }
+  else if (c.item === 'hammer') { P.hammer = true; save.hammer = true; writeSave(); sfx('secret'); burst(c.x, 0.6, c.y, 0xffd25a, 30); toast('🔨 A hidden hammer! Tap a cracked wall to smash it.', 3600); }
   else if (c.item === 'key') { P.keys++; sfx('key'); toast('Key found!'); }
   c.item = null;
   if (c.isRelic) gems = gems.filter((g) => g !== c);

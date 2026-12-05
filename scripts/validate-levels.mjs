@@ -6,7 +6,7 @@ import { LEVELS } from '../js/levels.js';
 
 const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-function solve(map) {
+function solve(map, hammerOwned = false) {
   const H = map.length, W = map[0].length;
   const cells = [];
   const idx = { door: {}, crack: {}, crumble: {}, fill: {}, dgem: {} };
@@ -43,7 +43,7 @@ function solve(map) {
   if (!map.some((r) => r.includes('X'))) return { error: 'no exit' };
 
   const bit = (m, i) => (m >> i) & 1;
-  const s0 = { x: start[0], y: start[1], held: 0, km: 0, dm: 0, bm: 0, cm: 0, fm: 0, zm: 0, dg: 0, hm: 0, blocks: blocks.slice().sort((a, b) => a - b) };
+  const s0 = { x: start[0], y: start[1], held: 0, km: 0, dm: 0, bm: 0, cm: 0, fm: 0, zm: 0, dg: 0, hm: hammerOwned ? 1 : 0, blocks: blocks.slice().sort((a, b) => a - b) };
   const keyOf = (s) => `${s.x},${s.y}|${s.held}|${s.km}|${s.dm}|${s.bm}|${s.cm}|${s.fm}|${s.zm}|${s.dg}|${s.hm}|${s.blocks.join(',')}`;
   const seen = new Set([keyOf(s0)]);
   let queue = [s0], steps = 0, visited = 0;
@@ -108,7 +108,9 @@ function solve(map) {
     }
     queue = next; steps++;
   }
-  const missing = Object.keys(collect).filter((k) => !touched.has(+k)).map((k) => `(${k % W},${(k / W) | 0})`);
+  const hasHammer = Object.keys(hammerAt).length > 0;
+  // before the hammer is found, treasure behind cracked walls is out of reach by design
+  const missing = Object.keys(collect).filter((k) => !touched.has(+k) && !(collect[k] === 'relic' && !hammerOwned && !hasHammer)).map((k) => `(${k % W},${(k / W) | 0})`);
   return { solvable: solvedAt >= 0, minSteps: solvedAt, dgemsOk: ndg === 0 || bestD === ndg, missing, totalGems, totalRelics, orbs: nz, rows: H, states: visited };
 }
 
@@ -118,7 +120,7 @@ LEVELS.forEach((L, i) => {
   if (only && only !== i + 1) return;
   const w = L.map[0].length;
   const ragged = L.map.filter((r) => r.length !== w).length;
-  const r = solve(L.map);
+  const r = solve(L.map, L.hammerMode === 'owned');
   const ok = !ragged && !r.error && r.solvable && r.dgemsOk && r.missing.length === 0;
   if (!ok) bad++;
   const label = `${ok ? 'OK ' : 'BAD'} ${String(i + 1).padStart(2)} ${L.id.padEnd(9)} "${L.name}"`;

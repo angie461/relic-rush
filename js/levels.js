@@ -6,7 +6,7 @@
 //   C  checkpoint      P  pillar          %  cracked wall (tap it: secret!)
 //   R  treasure chest  S  patrolling guard   M  boss          Z  power orb (hurts the boss)
 //   F  fire statue (a wall tile that breathes flame)   q  diamond tucked inside a shrub
-//   H  hidden hammer (buried under leaves; cracked walls are solid until you have it)
+//   H  hidden hammer (jungle stage 3 only; cracked walls are solid until you have it)
 //
 // Stages are generated (js/gen.js) from a seed, so they are big winding mazes;
 // boss stages put an arena on top. Check them with: node scripts/validate-levels.mjs
@@ -64,7 +64,8 @@ function stage(w, s) {
     pits: 1 + (s >= 3 ? 1 : 0) + (w >= 1 && s >= 4 ? 1 : 0),
     spikes: s >= 2 ? s - 1 + w : 0,
     sentinels: w + (s >= 3 ? 1 : 0),
-    cracks: 1 + (s >= 3 ? 1 : 0),
+    cracks: s >= 2 ? 1 + (s >= 3 ? 1 : 0) : 0,   // cracked walls appear from stage 2
+    hammer: w === 0 && s === 3,                    // ...but the hammer is only found in the jungle's stage 3
     cps: 2 + (s >= 3 ? 1 : 0),
     grass: 0.26 + w * 0.02,
     traps: 2 + w + s,
@@ -83,8 +84,8 @@ export const WORLDS = [
     id: 'jungle', theme: 'jungle', name: 'Jungle Ruins', blurb: 'Roots have swallowed the old gate.',
     stages: [
       { name: 'Overgrown Gate', hint: 'Collect enough diamonds to unlock the exit. Push boulders into pits!', map: stage(0, 1) },
-      { name: 'Vine Gallery', hint: 'Grass hides the way. Spikes rise on a rhythm.', map: stage(0, 2) },
-      { name: 'Root Maze', hint: 'Stone guards patrol the open rooms.', map: stage(0, 3) },
+      { name: 'Vine Gallery', hint: 'Grass hides the way. Spikes rise on a rhythm. Some walls are cracked, but you have nothing to break them with... yet.', map: stage(0, 2) },
+      { name: 'Root Maze', hint: 'Stone guards patrol the open rooms. A hammer lies hidden in a far dead end.', map: stage(0, 3) },
       { name: 'Sunken Courtyard', hint: 'Look for cracked walls: treasure hides behind them.', map: stage(0, 4) },
       { name: 'Moss Colossus', boss: 'Moss Colossus', hint: 'Step on the glowing orbs to shock the guardian. Watch for its slam!', map: bossStage(0, M.ARENA_JUNGLE) },
     ],
@@ -114,5 +115,6 @@ export const WORLDS = [
 // Flat list used by the engine and the validator.
 export const LEVELS = [];
 WORLDS.forEach((w, wi) => w.stages.forEach((s, si) => {
-  LEVELS.push({ ...s, world: wi, theme: w.theme, stageNo: si + 1, id: `${w.id}-${si + 1}` });
+  const n = LEVELS.length;   // the hammer is found in the 3rd stage of the first world and kept from then on
+  LEVELS.push({ ...s, world: wi, theme: w.theme, stageNo: si + 1, id: `${w.id}-${si + 1}`, hammerMode: n < 2 ? 'none' : n === 2 ? 'find' : 'owned' });
 }));
