@@ -518,7 +518,7 @@ function loadLevel(i) {
       sp.position.y = -0.32;
       g.add(sp);
       world.add(g);
-      c.spike = { off: ((c.x + c.y) % 2) * 1.5, sp, plate };
+      c.spike = { off: ((c.x + c.y) % 2) * 1.5, sp, plate, grp: g };
       spikes.push(c);
     }
 
@@ -653,7 +653,7 @@ function canPushInto(x, y) {
   if (x < 0 || y < 0 || x >= W || y >= H) return false;
   const c = cells[y][x];
   if (c.block) return false;
-  if (c.t === 'pit') return true;
+  if (c.t === 'pit' || (c.t === 'spike' && c.spike)) return true;
   return c.t === 'floor' && !c.item && !c.cp;
 }
 
@@ -847,8 +847,23 @@ function arrive() {
       to.t = 'floor'; to.filled = true;
       anims.push({ type: 'sink', mesh: block, t: 0, y0: 0.46 });
       sfx('thud');
+    } else if (to.t === 'spike' && to.spike) {
+      // a stone wedged into the spikes jams them for good
+      spikes = spikes.filter((q) => q !== to);
+      world.remove(to.spike.grp); to.spike = null; to.t = 'floor';
+      anims.push({ type: 'sink', mesh: block, t: 0, y0: 0.46 });
+      burst(to.x, 0.3, to.y, 0xc9cfd6, 14); sfx('thud');
+      toast('The stone jams the spikes!', 1600);
     } else {
       to.block = block;
+      // squash any snake caught under it
+      for (let k = sentinels.length - 1; k >= 0; k--) {
+        const sn = sentinels[k];
+        if (Math.hypot(sn.x - to.x, sn.z - to.y) < 0.75) {
+          world.remove(sn.g.root); sentinels.splice(k, 1);
+          burst(to.x, 0.3, to.y, 0x58c24a, 16); sfx('thud'); toast('Snake squashed!', 1400);
+        }
+      }
     }
     P.push = null;
   }
@@ -1628,7 +1643,7 @@ const TIPS = [
   ['h', '✨', 'Some diamonds are hidden in corners. Explore every nook.'],
   ['K', '🗝️', 'Pick up keys to open locked stone doors.'],
   ['g', '🌿', 'Walk through the undergrowth to clear it. Diamonds hide in the leaves.'],
-  ['B', '🪨', 'Walk into a boulder to roll it. Drop one in a pit to make a bridge.'],
+  ['B', '🪨', 'Walk into a boulder to roll it. Drop one in a pit to bridge it, wedge it in spikes, or squash a snake.'],
   ['T', '🪨', 'Red rings mean a stone is about to fall. Keep moving and dodge!'],
   ['^', '⚠️', 'Spikes rise and sink on a rhythm. Cross when they are down.'],
   ['~', '🪨', 'Cracked floor tiles fall once you step off. Go one way only!'],
