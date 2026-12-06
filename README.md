@@ -1,44 +1,39 @@
 # Relic Rush
 
-A 3D temple-adventure puzzle game for phones (portrait, full screen), built with Three.js.
-Original characters, art and levels; inspired by the stage-by-stage diamond-collecting
-adventure genre.
+A 2D temple-adventure puzzle game for phones (portrait, full screen), drawn on a canvas.
+Original characters, art and levels; inspired by classic tile-based diamond-collecting adventures.
 
 ## Run it
 
 ```bash
-cd relic-rush
 python3 -m http.server 8137
 ```
 
-Open http://localhost:8137 (use your browser's phone/device mode, or open it on your phone
-via your computer's local IP on the same Wi-Fi).
+Open http://localhost:8137 in your browser's phone/device mode.
 
 ## Controls
 
-- **Tap** the floor: the explorer walks there smoothly (pathfinding around walls and traps).
-- **Tap a stone block**: push it. Push blocks into pits to cross them.
-- **Drag** left/right to orbit the camera, up/down to tilt it.
+Tap only. Tap a spot to walk there, tap next to a boulder to push it, tap a cracked wall
+(once you have the hammer) to smash it, and tap the snowflake button to freeze snakes.
 
 ## Worlds and stages
 
-3 worlds x 5 stages (15 total), each themed (Jungle Ruins, Sunken Sands, Ember Vault) with its own
-lighting, fog, decorations and a **boss** at stage 5. Pick stages on the **World Map**; progress,
-stars and relics are saved on the device.
+3 worlds x 5 stages: Jungle Ruins, Sunken Sands, Ember Vault. Stages 1-4 are tiers of vine wall
+divided by stone ledges; stage 5 is a boss. Progress, stars, chests and the hammer are saved on
+the device.
 
 ## Game elements
 
 | Element | What it does |
 |---|---|
-| Diamonds / hidden diamonds | Collect them for stars; hidden ones sit in corners |
-| Keys / doors | A key opens one locked door |
-| Spikes | Rise on a rhythm; the explorer waits for a safe moment |
-| Pits + blocks | Bottomless; push a block in to cross |
-| Crumbling tiles | Fall away after you step off (one-way routes) |
-| Checkpoints | Glowing altars; dying respawns you at the last one |
-| Cracked walls | Tap them to open secret closets with a golden relic |
-| Sentinels | Patrolling stone guards; avoid them |
-| Bosses | Step on power orbs to shock the guardian (3 hits); dodge its slam; the exit stays sealed until it falls |
+| Diamonds | The exit stays locked until you have enough |
+| Shrubs | Clear them by walking through; some hide diamonds |
+| Boulders | Push them; they fall when their support goes, and can fill pits, jam spikes or squash snakes |
+| Keys / doors, spikes, fire jets, falling stones, snakes | Hazards and locks |
+| Hammer | Found in jungle stage 3; breaks cracked walls to reach treasure chests |
+| Boots, snowflake | Power-ups: run faster, freeze snakes |
+| Checkpoints | Dying returns you to the last one |
+| Bosses | Step on power orbs to shock the guardian; dodge its slam |
 
 ## Add your own levels
 
@@ -70,20 +65,15 @@ The same code runs in any desktop browser. For a desktop app, wrap `www/` with E
 ## Layout
 
 ```
-index.html        page + UI screens
-css/style.css     UI styling (safe-area aware, any phone size)
-js/main.js        game engine: level building, tap-to-move, traps, camera
-js/levels.js      level maps
-js/player.js      the explorer model + animation
-js/textures.js    procedural stone/wood textures (no image files)
+index.html        page and UI screens
+css/style.css     UI styling
+js/game2d.js      the game: rules, input, camera, drawing
+js/sprites.js     all art, drawn in code (no image files)
+js/levels.js      stage settings and boss arenas
+js/gen.js         stage generator
 js/audio.js       synthesized sound effects
-vendor/           three.js (r160, MIT license)
+scripts/          web build and solvability check
 ```
 
-
-## Classic-style gameplay (current design)
-
-- Stages are procedurally generated winding temple mazes (`js/gen.js`) viewed from a steep follow camera, in the spirit of classic tile-based treasure hunts.
-- Walk through undergrowth to clear it, roll boulders (they carry carved faces) into pits, grab keys for doors, break cracked walls to reach treasure chests of amber gems, dodge spikes and guards.
-- The exit gate stays locked until you collect enough diamonds (shown in the HUD counter); boss stages also need the guardian defeated.
-- `node scripts/validate-levels.mjs` proves every stage is solvable and every diamond reachable.
+`js/main.js`, the other 3D files and `vendor/` are the earlier 3D version. `index.html` no longer
+loads them; they are kept in case you want to go back.
