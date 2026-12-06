@@ -22,7 +22,7 @@ const ctx = canvas.getContext('2d');
 const spriteCache = {};
 let S = null;
 
-const RUN_SPEED = 3.4;
+const RUN_SPEED = 2.6;
 const PUSH_SPEED = 1.7;
 const SP_PERIOD = 3.0;
 const FIRE_PERIOD = 3.2;
@@ -200,43 +200,38 @@ function stepCost(x, y, dx, dy) {
   return cost;
 }
 
-function dijkstra(sx, sy) {
-  const dist = new Float32Array(W * H).fill(Infinity);
-  const prev = new Int32Array(W * H).fill(-1);
-  const done = new Uint8Array(W * H);
-  dist[sy * W + sx] = 0;
-  for (;;) {
-    let best = -1, bd = Infinity;
-    for (let i = 0; i < dist.length; i++) if (!done[i] && dist[i] < bd) { bd = dist[i]; best = i; }
-    if (best < 0) break;
-    done[best] = 1;
-    const x = best % W, y = (best / W) | 0;
-    for (const [dx, dy] of DIRS) {
-      const c = stepCost(x, y, dx, dy);
-      if (c === null) continue;
-      const ni = (y + dy) * W + (x + dx);
-      if (bd + c < dist[ni]) { dist[ni] = bd + c; prev[ni] = best; }
-    }
-  }
-  return { dist, prev };
-}
-
+// Four-way routing (like the classic), with a small cost for every turn so walks stay straight.
 function planPath(tx, ty) {
   const sx = Math.round(P.pos.x), sy = Math.round(P.pos.z);
-  const { dist, prev } = dijkstra(sx, sy);
-  let goal = ty * W + tx;
-  if (!isFinite(dist[goal])) {
+  const n = W * H * 5;                       // cell x arrival direction (4 = start)
+  const dist = new Float32Array(n).fill(Infinity);
+  const prev = new Int32Array(n).fill(-1);
+  const done = new Uint8Array(n);
+  dist[(sy * W + sx) * 5 + 4] = 0;
+  let goal = -1, near = -1, nd = Infinity;
+  for (;;) {
     let best = -1, bd = Infinity;
-    for (let i = 0; i < dist.length; i++) {
-      if (!isFinite(dist[i])) continue;
-      const d = Math.hypot((i % W) - tx, ((i / W) | 0) - ty) * 10 + dist[i] * 0.01;
-      if (d < bd) { bd = d; best = i; }
+    for (let i = 0; i < n; i++) if (!done[i] && dist[i] < bd) { bd = dist[i]; best = i; }
+    if (best < 0) break;
+    done[best] = 1;
+    const cell = (best / 5) | 0, from = best % 5, x = cell % W, y = (cell / W) | 0;
+    if (x === tx && y === ty) { goal = best; break; }
+    const away = Math.hypot(x - tx, y - ty) + bd * 0.001;
+    if (away < nd) { nd = away; near = best; }
+    for (let d = 0; d < 4; d++) {
+      const [dx, dy] = DIRS[d];
+      const c = stepCost(x, y, dx, dy);
+      if (c === null) continue;
+      const ni = ((y + dy) * W + (x + dx)) * 5 + d;
+      const total = bd + c + (from !== 4 && from !== d ? 0.2 : 0);
+      if (total < dist[ni]) { dist[ni] = total; prev[ni] = best; }
     }
-    goal = best;
   }
-  if (goal < 0) return [];
+  // unreachable: only settle for a tile right beside the tap, never wander off somewhere else
+  if (goal < 0 && nd <= 1.5) goal = near;
+  if (goal < 0) return null;
   const out = [];
-  for (let n = goal; n !== -1; n = prev[n]) out.push([n % W, (n / W) | 0]);
+  for (let i = goal; i !== -1; i = prev[i]) { const c = (i / 5) | 0; out.push([c % W, (c / W) | 0]); }
   out.reverse();
   return out;
 }
@@ -247,13 +242,17 @@ function setDestination(tx, ty) {
   crackDest = dc && dc.t === 'crack' ? dc : null;
   const path = planPath(tx, ty);
   crackDest = null;
+  const direct = Math.abs(tx - Math.round(P.pos.x)) + Math.abs(ty - Math.round(P.pos.z));
+  if (!path || path.length - 1 > direct + 6) {
+    stopPath(); sfx('locked'); toast('No direct way there. Tap closer, towards the opening.', 1800); return;
+  }
   if (path.length < 2) { P.path = []; marker = null; return; }
   let idx = 0;
   const [x0, y0] = path[0], [x1, y1] = path[1];
   const dot = (x1 - x0) * (P.pos.x - x0) + (y1 - y0) * (P.pos.z - y0);
-  if (dot > 0.05) idx = 1;
+  const lined = Math.abs(P.pos.x - x1) < 0.05 || Math.abs(P.pos.z - y1) < 0.05;
+  if (dot > 0.05 && lined) idx = 1;
   P.path = path; P.idx = idx; P.stepping = false;
-  P.pd = Infinity; if (P.speed < 0.8) P.dir = null;
   const last = path[path.length - 1];
   marker = { x: last[0], y: last[1], t: 0 };
 }
@@ -461,7 +460,7 @@ function clearBush(c) {
   c.bush = false;
   burst(c.x, 0.35, c.y, 0x58c24a, 10);
   anims.push({ type: 'shrink', c, t: 0 });
-  checkSupport(c.x, c.y - 1, 0.4, true);
+  checkSupport(c.x, c.y - 1, 1.0, true);
 }
 
 // A boulder in a climb level must rest on something: stone, a shrub, a diamond, a door or another boulder.
@@ -482,7 +481,7 @@ function checkSupport(x, y, wait = 0.35, warn = false) {
   if (!b || b.falling || (P.push && P.push.block === b) || supported(x, y)) return;
   b.falling = true;
   anims.push({ type: 'fall', b, cx: x, cy: y, t: 0, wait, v: 0, ty: y });
-  if (warn) toast('The shrub was holding a boulder up!', 1600);
+  if (warn) toast('Loose boulder! Step out from under it.', 1600);
 }
 
 // can a falling boulder drop into this cell?
@@ -544,7 +543,7 @@ function collect(c) {
   else if (c.item === 'key') { P.keys++; sfx('key'); toast('Key found!'); }
   const wasGem = c.item === 'gem';
   c.item = null;
-  if (wasGem) checkSupport(c.x, c.y - 1, 0.35);
+  if (wasGem) checkSupport(c.x, c.y - 1, 1.0, true);
   if (c.isRelic) gems = gems.filter((g) => g !== c);
   updateHUD();
 }
@@ -734,33 +733,13 @@ function updatePlayer(dt) {
       P.speed += (desired - P.speed) * Math.min(1, dt * 9);
       const step = P.speed * dt;
 
-      const nxt = P.path[P.idx + 1];
-      const smooth = !P.push && !!nxt && isPlain(cells[cy][cx]) && isPlain(cells[nxt[1]][nxt[0]]);
-      let ux = dist > 0.0001 ? dx / dist : 0, uz = dist > 0.0001 ? dz / dist : 0;
-      if (smooth) {
-        const nx = nxt[0] - cx, nz = nxt[1] - cy, nl = Math.hypot(nx, nz) || 1;
-        const b = Math.max(0, 1 - dist / 0.7) * 0.55;
-        ux = ux * (1 - b) + (nx / nl) * b; uz = uz * (1 - b) + (nz / nl) * b;
-        const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
-      }
-      if (!P.dir) P.dir = { x: ux, z: uz };
-      const tk = smooth ? 1 - Math.exp(-dt * 13) : 1;
-      P.dir.x += (ux - P.dir.x) * tk; P.dir.z += (uz - P.dir.z) * tk;
-      const dl = Math.hypot(P.dir.x, P.dir.z) || 1; P.dir.x /= dl; P.dir.z /= dl;
-
-      const growing = dist > (P.pd ?? Infinity) + 1e-4 && dist < 0.5;
-      P.pd = dist;
-      const early = smooth && !cells[cy][cx].cp && (dist < 0.32 || growing);
-      if (early) {
-        arrive(); P.pd = Infinity;
-      } else if (step >= dist && !(smooth && dist > 0.32)) {
+      const ux = dist > 0.0001 ? dx / dist : 0, uz = dist > 0.0001 ? dz / dist : 0;
+      P.dir = { x: ux, z: uz };
+      if (step >= dist) {
         P.pos.x = cx; P.pos.z = cy;
-        arrive(); P.pd = Infinity;
-      } else if (dist > 0.0001) {
-        let nx = P.pos.x + P.dir.x * step, nz = P.pos.z + P.dir.z * step;
-        // never let the eased heading carry the climber into stone: head straight for the next tile instead
-        if (solidAt(nx, nz)) { P.dir.x = ux; P.dir.z = uz; nx = P.pos.x + ux * step; nz = P.pos.z + uz * step; }
-        P.pos.x = nx; P.pos.z = nz;
+        arrive();
+      } else {
+        P.pos.x += ux * step; P.pos.z += uz * step;
       }
       if (Math.abs(P.dir.x) > 0.25) P.face = P.dir.x > 0 ? 1 : -1;
       moving = true;
@@ -800,7 +779,7 @@ function hurt(kind) {
   P.pos.x = tgt.x; P.pos.z = tgt.y;
   P.cur = cells[tgt.y][tgt.x];
   if (kind === 'boss' && boss && !boss.dead) resetBoss(1.5);
-  toast(kind === 'rock' ? 'A stone fell on you! Keep moving.' : kind === 'spike' ? 'Ouch! Watch the spikes.' : kind === 'sentinel' ? 'A snake bit you!' : kind === 'fire' ? 'Burned! Time your run past the flames.' : 'The guardian hit you!');
+  toast(kind === 'rock' ? 'The boulder you loosened hit you!' : kind === 'spike' ? 'Ouch! Watch the spikes.' : kind === 'sentinel' ? 'A snake bit you!' : kind === 'fire' ? 'Burned! Time your run past the flames.' : 'The guardian hit you!');
 }
 
 function resetBoss(stun) {
@@ -1058,6 +1037,9 @@ function render(t) {
     ctx.strokeStyle = c.active ? `rgba(125,255,154,${0.6 - (r - 10) / 16})` : `rgba(79,232,255,${0.7 - (r - 10) / 14})`;
     ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(cx, cy, r, r * 0.4, 0, 0, Math.PI * 2); ctx.stroke();
   }
+  // dotted route, so you can see where the explorer is about to go
+  ctx.fillStyle = 'rgba(255,240,185,0.8)';
+  for (let i = P.idx; i < P.path.length - 1; i++) { const [px, py] = P.path[i]; ctx.beginPath(); ctx.arc(px * TS - ox + 16, py * TS - oy + 16, 1.7, 0, 7); ctx.fill(); }
   if (marker) {
     marker.t += 1 / 60;
     const mx = marker.x * TS - ox, my = marker.y * TS - oy, p = 2 + Math.sin(marker.t * 8) * 1.2;
@@ -1075,7 +1057,7 @@ function render(t) {
     const c = cells[y][x];
     if (c.item && c.item !== 'orb' && !c.bush && c.item !== 'hammer' && !c.hidden) objs.push({ y: y + 0.01, d: () => drawItem(c, ox, oy, t) });
     if (orbs.includes(c)) objs.push({ y: y + 0.01, d: () => { blob(c.x * TS - ox + 16, c.y * TS - oy + 29, 8, 2.6, 0.3); dr(c.orbUsed ? S.orbOff : S.orb, c.x * TS - ox, c.y * TS - oy + (c.orbUsed ? 0 : Math.sin(t * 3) * 1.2)); } });
-    if (c.bush) objs.push({ y: y + 0.4, d: () => { blob(c.x * TS - ox + 16, c.y * TS - oy + 27, 12, 3.4, 0.3); dr(S.shrub[hash(c.x, c.y) % 2], c.x * TS - ox, c.y * TS - oy + Math.sin(t * 2 + c.x) * 0.5); } });
+    if (c.bush) objs.push({ y: y + 0.4, d: () => { blob(c.x * TS - ox + 16, c.y * TS - oy + 27, 12, 3.4, 0.3); dr(S.shrub[hash(c.x, c.y) % S.shrub.length], c.x * TS - ox, c.y * TS - oy + Math.sin(t * 2 + c.x) * 0.5); } });
   }
   for (const b of blocks) if (visible(b.x, b.y)) objs.push({ y: b.y + 0.3, d: () => {
     const bx = b.x * TS - ox, by = b.y * TS - oy;
@@ -1186,7 +1168,7 @@ function drawAnims(ox, oy, t) {
       ctx.globalAlpha = 1;
     } else if (a.type === 'shrink') {
       const k = Math.min(1, a.t / 0.25), s = TS * (1 - k);
-      if (s > 1) dr(S.shrub[hash(a.c.x, a.c.y) % 2], a.c.x * TS - ox + (TS - s) / 2, a.c.y * TS - oy + (TS - s), s, s);
+      if (s > 1) dr(S.shrub[hash(a.c.x, a.c.y) % S.shrub.length], a.c.x * TS - ox + (TS - s) / 2, a.c.y * TS - oy + (TS - s), s, s);
     } else if (a.type === 'crumble' && a.t >= 0.4) {
       const k = (a.t - 0.4) / 0.6, s = Math.max(1, TS * (1 - k));
       ctx.globalAlpha = 1 - k;

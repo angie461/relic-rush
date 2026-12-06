@@ -68,7 +68,7 @@ function stage(w, s) {
     hammer: w === 0 && s === 3,                    // ...but the hammer is only found in the jungle's stage 3
     cps: 2 + (s >= 3 ? 1 : 0),
     gardens: 2 + (s >= 3 ? 1 : 0),
-    traps: 2 + w + s,
+    traps: 0,   // no stones out of nowhere: boulders only fall when their support goes
     fires: s >= 2 ? Math.min(5, s + w) : 1,
     shrubs: 0.2 + w * 0.02,
   });

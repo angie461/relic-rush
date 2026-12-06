@@ -2,7 +2,7 @@
 // Every sprite is authored on a 32x32 unit tile and rendered at Q times that size, so it stays
 // sharp when the game scales it to the screen.
 export const TS = 32;
-export const Q = 2;
+export const Q = 3;
 
 function cv(w, h) {
   const c = document.createElement('canvas');
@@ -19,6 +19,29 @@ function rr(g, x, y, w, h, r) {
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
 const ell = (g, x, y, rx, ry, fill) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); if (fill) { g.fillStyle = fill; g.fill(); } };
+
+/* ---------------- noise, for natural-looking stone ---------------- */
+const hash2 = (x, y) => { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+function noise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const fbm = (x, y) => noise(x, y) * 0.5 + noise(x * 2.1, y * 2.1) * 0.3 + noise(x * 4.3, y * 4.3) * 0.2;
+// rough, weathered surface laid over painted blocks
+function grain(c, seed, strength = 0.5) {
+  const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height), a = d.data;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+    const i = (y * c.width + x) * 4, u = x / Q, v = y / Q;
+    const bump = fbm(u * 0.45 + seed, v * 0.45) - fbm(u * 0.45 + seed + 0.35, v * 0.45 + 0.35);
+    let k = 1 + (fbm(u * 0.22 + seed, v * 0.22) - 0.5) * strength + bump * strength * 1.8 + (hash2(x + seed, y) - 0.5) * 0.14;
+    if (noise(u * 1.1 + seed, v * 1.1) > 0.8) k *= 0.8;
+    a[i] *= k; a[i + 1] *= k; a[i + 2] *= k;
+  }
+  g.putImageData(d, 0, 0);
+  return c;
+}
 
 // hard alpha edge + dark outline, so sprites read crisply against any background
 function finish(c, col = '#1a1008', thick = Q) {
@@ -42,28 +65,32 @@ function finish(c, col = '#1a1008', thick = Q) {
 const flipX = (src) => { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const g = c.getContext('2d'); g.translate(src.width, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); return c; };
 const rot = (src, q) => { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const g = c.getContext('2d'); g.translate(src.width / 2, src.height / 2); g.rotate((q * Math.PI) / 2); g.drawImage(src, -src.width / 2, -src.height / 2); return c; };
 
-/* ---------------- ground: a wall thick with curling vines ---------------- */
-function floorTile(seed, P) {
+/* ---------------- foliage ---------------- */
+// one pointed leaf with a lit half, a shaded half and a midrib
+function leaf(g, x, y, ang, len, wid, lit, dark, rib) {
+  g.save(); g.translate(x, y); g.rotate(ang);
+  const half = (side, col) => { g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * 0.4, side * wid, len, 0); g.lineTo(0, 0); g.fillStyle = col; g.fill(); };
+  half(-1, lit); half(1, dark);
+  g.strokeStyle = rib; g.lineWidth = 0.3; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * 0.5, -0.25, len * 0.92, 0); g.stroke();
+  g.restore();
+}
+
+/* ---------------- ground: leaf litter and creepers (grit in the dry worlds) ---------------- */
+function floorTile(seed, P, leafy) {
   const [c, g] = cv(TS, TS), r = rng(seed);
   g.fillStyle = lg(g, 0, 0, 0, TS, [[0, P.base], [1, P.base2]]); g.fillRect(0, 0, TS, TS);
-  for (let i = 0; i < 70; i++) { g.fillStyle = r() > 0.5 ? P.mid : P.dark; g.globalAlpha = 0.35; g.fillRect(Math.floor(r() * TS), Math.floor(r() * TS), 1 + Math.floor(r() * 2), 1); }
-  g.globalAlpha = 1;
-  const curve = (k, ph, y0, amp, dy) => { g.beginPath(); for (let x = -2; x <= TS + 2; x += 1) { const y = y0 + dy + Math.sin((x / TS) * Math.PI * 2 + ph) * amp; if (x === -2) g.moveTo(x, y); else g.lineTo(x, y); } };
-  for (let k = 0; k < 3; k++) {
-    const y0 = 5 + k * 11 + r() * 3, ph = r() * 6.28, amp = 3 + r() * 1.6;
-    for (const dy of [-TS, 0, TS]) {
-      g.lineCap = 'round'; g.lineJoin = 'round';
-      curve(k, ph, y0, amp, dy); g.strokeStyle = P.dark; g.lineWidth = 4.2; g.stroke();
-      curve(k, ph, y0, amp, dy - 0.6); g.strokeStyle = P.mid; g.lineWidth = 2.2; g.globalAlpha = 0.8; g.stroke(); g.globalAlpha = 1;
-      curve(k, ph, y0, amp, dy - 1.3); g.strokeStyle = P.light; g.lineWidth = 0.9; g.globalAlpha = 0.4; g.stroke(); g.globalAlpha = 1;
-    }
+  grain(c, seed, 0.55);
+  const wrap = (fn) => { for (const ox of [-TS, 0, TS]) for (const oy of [-TS, 0, TS]) fn(ox, oy); };
+  for (let i = 0; i < 3; i++) {
+    const x = r() * TS, y = r() * TS, bx = (r() - 0.5) * 26, by = (r() - 0.5) * 26;
+    wrap((ox, oy) => { g.strokeStyle = P.dark; g.globalAlpha = 0.8; g.lineWidth = 1.1; g.beginPath(); g.moveTo(x + ox, y + oy); g.quadraticCurveTo(x + ox + bx, y + oy, x + ox + bx, y + oy + by); g.stroke(); g.globalAlpha = 1; });
   }
-  for (let i = 0; i < 7; i++) {
-    const x = r() * TS, y = r() * TS, a = r() * 3;
-    g.save(); g.translate(x, y); g.rotate(a);
-    ell(g, 0, 0, 2.6, 1.3, P.dark); ell(g, -0.3, -0.3, 2.2, 1, P.leaf); g.restore();
+  for (let i = 0; i < (leafy ? 34 : 9); i++) {
+    const x = r() * TS, y = r() * TS, ang = r() * 6.28, len = 3 + r() * 3.4, w = len * 0.36;
+    const col = r() > 0.6 ? P.mid : P.dark;
+    wrap((ox, oy) => { g.globalAlpha = 0.85; leaf(g, x + ox, y + oy, ang, len, w, col, P.dark, P.leaf); g.globalAlpha = 1; });
   }
-  for (let i = 0; i < 4; i++) { g.strokeStyle = P.light; g.lineWidth = 0.9; g.beginPath(); g.arc(r() * TS, r() * TS, 1.6 + r() * 1.4, 0, 4.2); g.stroke(); }
+  if (!leafy) for (let i = 0; i < 16; i++) { const x = 2 + r() * 28, y = 2 + r() * 28, q = 0.5 + r() * 1.3; ell(g, x + 0.5, y + 0.6, q, q * 0.7, 'rgba(0,0,0,0.35)'); ell(g, x, y, q, q * 0.7, r() > 0.5 ? P.mid : P.dark); }
   return c;
 }
 
@@ -87,7 +114,7 @@ function stoneTexture(g, seed, P, h) {
     }
   });
 }
-function wallTop(seed, P) { const [c, g] = cv(TS, TS); stoneTexture(g, seed, P, TS); return c; }
+function wallTop(seed, P) { const [c, g] = cv(TS, TS); stoneTexture(g, seed, P, TS); return grain(c, seed, 0.6); }
 function wallFace(seed, P) {
   const [c, g] = cv(TS, TS), r = rng(seed + 5);
   g.save(); g.beginPath(); g.rect(0, 0, TS, 19); g.clip(); stoneTexture(g, seed, P, 19); g.restore();
@@ -99,7 +126,7 @@ function wallFace(seed, P) {
   g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, 19, TS, 2);
   g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 31, TS, 1);
   for (let i = 0; i < 4; i++) { g.fillStyle = P.moss; ell(g, r() * TS, 19.6, 2.4, 1.2); g.fill(); }
-  return c;
+  return grain(c, seed + 3, 0.55);
 }
 function edge(kind, P) {   // dark rim where a ledge meets open floor
   const w = kind === 'T' ? TS : 4, h = kind === 'T' ? 4 : TS;
@@ -150,44 +177,86 @@ function ruin(seed, P, kind) {
 }
 
 /* ---------------- objects ---------------- */
+// a weathered granite boulder, lit from the upper left, rendered pixel by pixel
 function boulder() {
   const [c, g] = cv(TS, TS);
-  g.fillStyle = rg(g, 12, 10, 1, 16, [[0, '#f6ebc2'], [0.45, '#cdb67a'], [0.85, '#8e7842'], [1, '#6a5528']]);
-  ell(g, 16, 16.5, 13, 12.5); g.fill();
-  g.strokeStyle = '#6a5528'; g.lineWidth = 2; ell(g, 16, 16.5, 7, 7); g.stroke();
-  g.strokeStyle = 'rgba(255,245,200,0.8)'; g.lineWidth = 0.9; g.beginPath(); g.arc(16, 16.5, 7, Math.PI * 0.75, Math.PI * 1.7); g.stroke();
-  g.fillStyle = '#5a4520'; ell(g, 16, 16.5, 2.2, 2.2); g.fill();
-  g.strokeStyle = '#6a5528'; g.lineWidth = 1.4;
-  for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; g.beginPath(); g.moveTo(16 + Math.cos(a) * 9, 16.5 + Math.sin(a) * 9); g.lineTo(16 + Math.cos(a) * 11.3, 16.5 + Math.sin(a) * 11.3); g.stroke(); }
-  g.fillStyle = '#5fb24a'; ell(g, 9, 8.5, 3.6, 1.7); g.fill(); g.fillStyle = '#3c8a30'; ell(g, 11, 9.4, 2.4, 1); g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.7)'; ell(g, 10, 12, 2.2, 1.2); g.fill();
-  return finish(c);
+  const w = c.width, d = g.createImageData(w, w), a = d.data;
+  const L = [-0.52, -0.62, 0.59];
+  const height = (u, v, R) => {
+    const q = 1 - (u * u + v * v) / (R * R);
+    return q <= 0 ? 0 : Math.sqrt(q) * R + (fbm(u * 0.3 + 7, v * 0.3 + 3) - 0.5) * 6 + (noise(u * 1.1, v * 1.1) - 0.5) * 1.1;
+  };
+  for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+    const u = x / Q - 16, v = y / Q - 16.3;
+    const th = Math.atan2(v, u);
+    const R = 13.6 * (1 + (noise(Math.cos(th) * 2.4 + 5, Math.sin(th) * 2.4 + 9) - 0.5) * 0.16);
+    const dist = Math.hypot(u, v);
+    const cover = Math.max(0, Math.min(1, (R - dist) * Q + 0.5));
+    if (!cover) continue;
+    const e = 0.35, h = height(u, v, R);
+    let nx = (height(u - e, v, R) - height(u + e, v, R)) / (2 * e), ny = (height(u, v - e, R) - height(u, v + e, R)) / (2 * e), nz = 1;
+    const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+    let light = 0.28 + 0.92 * Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+    light *= 0.7 + 0.3 * Math.min(1, h / 8);                    // darker towards the rim
+    const tone = fbm(u * 0.17 + 20, v * 0.17 + 11);
+    let col = [128 + tone * 60, 118 + tone * 54, 100 + tone * 44];
+    const speck = hash2(x >> 1, y >> 1);
+    if (speck > 0.9) col = col.map((k) => k * 1.3); else if (speck < 0.12) col = col.map((k) => k * 0.62);
+    if (Math.abs(fbm(u * 0.2 + 40, v * 0.2 + 2) - 0.5) < 0.012) light *= 0.45;          // cracks
+    const moss = fbm(u * 0.24 + 3, v * 0.24 + 31) - (v + 13) / 60;
+    if (moss > 0.44) col = [62 + speck * 40, 98 + speck * 52, 34 + speck * 18];
+    const i = (y * w + x) * 4;
+    a[i] = col[0] * light; a[i + 1] = col[1] * light; a[i + 2] = col[2] * light; a[i + 3] = cover * 255;
+  }
+  g.putImageData(d, 0, 0);
+  return c;
 }
 
+// a brilliant-cut jewel: flat facets that each catch the light differently
 function gem(frame) {
   const [c, g] = cv(TS, TS);
-  const cx = 16, cy = 16.5, R = 11.5;
-  const oct = (rad, rot0 = Math.PI / 8) => { g.beginPath(); for (let i = 0; i < 8; i++) { const a = rot0 + (i * Math.PI) / 4; const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad; if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.closePath(); };
-  oct(R); g.fillStyle = rg(g, 12, 11, 1, 16, [[0, '#ffe9a8'], [0.35, '#ffb53a'], [0.8, '#e0700f'], [1, '#a8460a']]); g.fill();
-  oct(R * 0.62); g.fillStyle = lg(g, 10, 8, 22, 24, [[0, '#fff0b8'], [0.5, '#ffb53a'], [1, '#d4620c']]); g.fill();
-  g.strokeStyle = 'rgba(120,50,0,0.55)'; g.lineWidth = 0.9;
-  for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + (i * Math.PI) / 4; g.beginPath(); g.moveTo(cx + Math.cos(a) * R * 0.62, cy + Math.sin(a) * R * 0.62); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke(); }
-  oct(R * 0.62); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,0.9)'; ell(g, 11.5 + frame, 10.5, 2.6, 1.5); g.fill(); ell(g, 21, 20, 1.1, 1.1); g.fill();
-  return finish(c, '#3a1604');
+  const tri = (pts, fill) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = 'rgba(255,235,205,0.4)'; g.lineWidth = 0.3; g.stroke(); };
+  const at = (r, k, sq = 0.94) => { const a = (k * Math.PI) / 8; return [16 + Math.cos(a) * r, 16 + Math.sin(a) * r * sq]; };
+  g.fillStyle = rg(g, 16, 17, 4, 15, [[0, 'rgba(255,120,30,0.45)'], [1, 'rgba(255,120,30,0)']]); g.fillRect(0, 0, TS, TS);
+  const shade = (k, base) => {
+    const a = (k * Math.PI) / 8, lit = Math.max(0, Math.cos(a + 2.3 - frame * 0.35));
+    const flick = hash2(k + frame * 3, base) - 0.5;
+    const l = Math.max(10, Math.min(88, base + lit * 36 + flick * 34));
+    return `hsl(${14 + lit * 22 + flick * 8}, ${92 - lit * 6}%, ${l}%)`;
+  };
+  for (let k = 0; k < 16; k += 2) {
+    tri([at(12.6, k), at(12.6, k + 1), at(9, k + 1)], shade(k, 20));
+    tri([at(12.6, k + 1), at(12.6, k + 2), at(9, k + 1)], shade(k + 1, 28));
+    tri([at(12.6, k), at(9, k + 1), at(9, k - 1)], shade(k + 7, 30));
+    tri([at(9, k - 1), at(9, k + 1), at(6.2, k)], shade(k + 3, 40));
+    tri([at(6.2, k), at(9, k + 1), at(6.2, k + 2)], shade(k + 5, 34));
+  }
+  g.beginPath(); for (let k = 0; k < 16; k += 2) { const [x, y] = at(6.2, k); if (k) g.lineTo(x, y); else g.moveTo(x, y); } g.closePath();
+  g.fillStyle = lg(g, 10, 10, 22, 23, [[0, 'hsl(38,100%,78%)'], [0.35, 'hsl(28,96%,55%)'], [0.6, 'hsl(14,90%,34%)'], [1, 'hsl(32,100%,60%)']]); g.fill();
+  g.strokeStyle = 'rgba(255,240,215,0.55)'; g.lineWidth = 0.35; g.stroke();
+  tri([[11.5, 13.5], [15, 11], [13.4, 16]], 'rgba(255,255,255,0.7)');
+  const sx = 11 + frame, sy = 9.5;
+  g.fillStyle = rg(g, sx, sy, 0, 3.4, [[0, 'rgba(255,255,255,1)'], [1, 'rgba(255,255,255,0)']]); g.fillRect(sx - 4, sy - 4, 8, 8);
+  return c;
 }
 
+// a dense bush built leaf by leaf: shaded ones underneath, sunlit ones on top
 function shrub(v) {
-  const [c, g] = cv(TS, TS), r = rng(77 + v * 31);
-  const lobes = [[9, 20, 8], [23, 20, 8], [16, 11, 9.5], [16, 21, 9], [7.5, 12, 6], [24.5, 12, 6]];
-  for (const [x, y, rad] of lobes) {
-    g.fillStyle = rg(g, x - rad * 0.3, y - rad * 0.4, 0.5, rad * 1.25, [[0, '#b8f070'], [0.4, '#58c23a'], [0.85, '#23882a'], [1, '#14601e']]);
-    ell(g, x, y, rad, rad * 0.9); g.fill();
-    g.strokeStyle = 'rgba(15,80,25,0.55)'; g.lineWidth = 0.9;
-    for (let k = 0; k < 3; k++) { const a = -2.2 + k * 0.9 + r() * 0.3; g.beginPath(); g.moveTo(x, y + rad * 0.3); g.lineTo(x + Math.cos(a) * rad * 0.8, y + Math.sin(a) * rad * 0.7); g.stroke(); }
+  const [c, g] = cv(TS, TS), r = rng(77 + v * 131);
+  g.fillStyle = rg(g, 16, 17, 2, 14, [[0, 'rgba(8,30,10,0.95)'], [0.75, 'rgba(8,30,10,0.8)'], [1, 'rgba(8,30,10,0)']]); g.fillRect(0, 0, TS, TS);
+  const hue = [98, 112, 86][v % 3];
+  const N = 150;
+  for (let i = 0; i < N; i++) {
+    const depth = i / N;                                          // 0 = buried, 1 = top
+    const a = r() * 6.28, rad = Math.sqrt(r()) * (11.5 - depth * 3.5);
+    const x = 16 + Math.cos(a) * rad - depth * 1.2, y = 17 + Math.sin(a) * rad * 0.85 - depth * 2.4;
+    const ang = a + (r() - 0.5) * 1.5, len = 3.4 + r() * 3.6;
+    const light = 10 + depth * 30 + (x + y < 30 ? 9 : -3) + r() * 9;
+    const h = hue + (r() - 0.5) * 24;
+    leaf(g, x + 0.5, y + 0.7, ang, len, len * 0.42, 'rgba(0,15,0,0.35)', 'rgba(0,15,0,0.35)', 'rgba(0,0,0,0)');
+    leaf(g, x, y, ang, len, len * 0.4, `hsl(${h},58%,${light + 7}%)`, `hsl(${h + 8},60%,${light - 3}%)`, `hsla(${h - 22},60%,${light + 22}%,0.75)`);
   }
-  for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(235,255,170,0.6)'; ell(g, 6 + r() * 20, 6 + r() * 14, 1.6, 0.9); g.fill(); }
-  return finish(c, '#0e3a14');
+  return c;
 }
 
 function chest(open) {
@@ -458,14 +527,14 @@ const PALS = {
 export function buildSprites(theme) {
   const P = PALS[theme] || PALS.jungle;
   const S = {};
-  S.floor = [0, 1, 2, 3].map((i) => floorTile(11 + i * 5, P.floor));
+  S.floor = [0, 1, 2, 3].map((i) => floorTile(11 + i * 5, P.floor, theme === 'jungle'));
   S.wallTop = [0, 1, 2, 3].map((i) => wallTop(21 + i * 9, P.wall));
   S.wallFace = [0, 1, 2, 3].map((i) => wallFace(21 + i * 9, P.wall));
   S.ruin = [0, 1, 2, 3, 0, 1, 3, 1].map((k, i) => ruin(41 + i * 3, P.ruin, k));
   S.edgeT = edge('T'); S.edgeL = edge('L'); S.edgeR = edge('R');
   S.shT = shadow('T'); S.shL = shadow('L'); S.shR = shadow('R');
   S.rock = boulder();
-  S.shrub = [shrub(0), shrub(1)];
+  S.shrub = [shrub(0), shrub(1), shrub(2)];
   S.gem = [gem(0), gem(1)];
   S.chest = chest(false); S.chestOpen = chest(true);
   S.key = keySprite();
