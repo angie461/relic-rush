@@ -1,7 +1,7 @@
 // Relic Rush: 2D engine. Pixel-art tiles drawn on a small canvas (9 tiles across, like a handheld
 // adventure) and scaled up crisp. Game rules are the same as the 3D build; only the drawing changed.
 import { WORLDS, LEVELS } from './levels.js';
-import { sfx, initAudio, setMuted, isMuted } from './audio.js';
+import { sfx, initAudio, setMuted, isMuted, setMusic, isMusicOn, setScene } from './audio.js';
 import { TS, Q, buildSprites } from './sprites.js';
 
 /* ------------------------------------------------------------------ */
@@ -65,6 +65,7 @@ function loadLevel(i) {
   const L = LEVELS[i];
   climbLevel = !!L.climb;
   themeKey = L.theme;
+  setScene(themeKey);
   S = spriteCache[themeKey] || (spriteCache[themeKey] = buildSprites(themeKey));
   H = L.map.length;
   W = Math.max(...L.map.map((r) => r.length));
@@ -309,6 +310,8 @@ function updateFires() {
     const p = firePhase(f);
     f.warn = p >= 1.5 && p < 2.0 ? (p - 1.5) / 0.5 : (p >= 2.0 && p < 2.9 ? 1 : 0);
     const on = p >= 2.0 && p < 3.0;
+    if (on && !f.roared && state === 'play' && Math.hypot(P.pos.x - f.x, P.pos.z - f.z) < 6) sfx('fire');
+    f.roared = on;
     f.ext = !on ? 0 : p < 2.25 ? (p - 2.0) / 0.25 : p > 2.8 ? Math.max(0, (3.0 - p) / 0.2) : 1;
     if (state === 'play' && P.inv <= 0 && fireOn(f)) {
       const along = (P.pos.x - f.x) * f.dx + (P.pos.z - f.z) * f.dz;
@@ -457,6 +460,7 @@ function dropRock(c) {
 }
 
 function clearBush(c) {
+  sfx('rustle');
   c.bush = false;
   burst(c.x, 0.35, c.y, 0x58c24a, 10);
   anims.push({ type: 'shrink', c, t: 0 });
@@ -480,6 +484,7 @@ function checkSupport(x, y, wait = 0.35, warn = false) {
   const c = cells[y][x], b = c.block;
   if (!b || b.falling || (P.push && P.push.block === b) || supported(x, y)) return;
   b.falling = true;
+  sfx('wobble');
   anims.push({ type: 'fall', b, cx: x, cy: y, t: 0, wait, v: 0, ty: y });
   if (warn) toast('Loose boulder! Step out from under it.', 1600);
 }
@@ -568,6 +573,9 @@ function sentOK(x, y) {
 
 function updateSentinels(dt) {
   for (const s of sentinels) {
+    // a snake nearby hisses now and then
+    s.hissT = (s.hissT || 0) - dt;
+    if (state === 'play' && P.freeze <= 0 && s.hissT <= 0 && Math.hypot(P.pos.x - s.x, P.pos.z - s.z) < 2.6) { sfx('hiss'); s.hissT = 2.8; }
     if (P.freeze > 0) continue;
     if (s.wait > 0) { s.wait -= dt; s.moving = false; }
     else {
@@ -1394,6 +1402,7 @@ $('#snowBtn').addEventListener('click', () => {
 $('#startBtn').addEventListener('click', () => { if (state !== 'intro') return; sfx('tap'); show(null); $('#hud').classList.remove('hidden'); state = 'play'; toast(LEVELS[levelIndex].hint, 3800); });
 
 function toMenu() {
+  setScene(null);
   state = 'map';
   $('#hud').classList.add('hidden');
   $('#bossBar').classList.add('hidden');
@@ -1431,6 +1440,11 @@ $('#fsBtn').addEventListener('click', () => {
   } catch (e) { toast('Full screen is blocked here. Open the page in your browser, or add it to your home screen.', 3200); }
 });
 $('#restartHud').addEventListener('click', () => { if (state === 'play') { sfx('tap'); startLevel(levelIndex, false); } });
+$('#musicBtn').addEventListener('click', () => {
+  initAudio();
+  setMusic(!isMusicOn());
+  $('#musicBtn').textContent = `Music: ${isMusicOn() ? 'On' : 'Off'}`;
+});
 $('#resumeBtn').addEventListener('click', () => { state = 'play'; show(null); });
 $('#restartBtn').addEventListener('click', () => startLevel(levelIndex, false));
 $('#soundBtn').addEventListener('click', () => {
